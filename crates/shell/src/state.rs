@@ -682,6 +682,8 @@ pub struct Hint {
     pub glyph: char,
     pub what: String,
     pub how: &'static str,
+    /// It is still going on, so something turns in place of the sign.
+    pub turns: bool,
     pub until: Instant,
 }
 

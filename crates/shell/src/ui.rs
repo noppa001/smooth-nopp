@@ -391,6 +391,10 @@ impl<'a, 'p> Ui<'a, 'p> {
     /// In the place of a button, while what it was pressed for goes on.
     pub fn spinner(&mut self, r: Rect) {
         self.plate(r, 10.0, self.c.track);
+        self.turning(r);
+    }
+    /// The same without anything behind it.
+    pub fn turning(&mut self, r: Rect) {
         let at = self.st.spin;
         self.p.arc(r.cx(), r.cy(), 7.0, 2.0, 0.0, 1.0, self.c.text.alpha(0.16));
         self.p.arc(r.cx(), r.cy(), 7.0, 2.0, at, at + 0.3, self.c.ink);

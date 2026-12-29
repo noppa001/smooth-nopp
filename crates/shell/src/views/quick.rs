@@ -645,8 +645,8 @@ fn wifi(ui: &mut Ui, mut a: Rect) {
 /// What a click on a paired device does. Only headphones and speakers can be asked, and one that was asked is left alone
 /// until it has answered. Windows knows more about the others.
 fn device(st: &State, d: &Bluetooth) -> Option<Act> {
-    match st.net.asked(d) {
-        Some(a) if !a.failed => None,
+    match st.net.under_way(d) {
+        Some(_) => None,
         _ if d.audio => Some(Act::Device(d.container, !d.connected)),
         _ => Some(Act::Url(DEVICES.into())),
     }
@@ -829,7 +829,7 @@ pub fn body(ui: &mut Ui, q: Quick) {
             for d in &st.net.devices {
                 let r = a.cut_top(48.0).inset(0.0, 2.0);
                 let (sub, col) = match st.net.asked(d) {
-                    Some(a) if !a.failed => (under_way(a.connect), c.dim),
+                    _ if st.net.under_way(d).is_some() => (under_way(st.net.under_way(d) == Some(true)), c.dim),
                     Some(a) => (if a.connect { tr("Could not connect") } else { tr("That did not work") }, c.warn),
                     None => (if d.connected { tr("Connected") } else { tr("Paired") }, c.dim),
                 };

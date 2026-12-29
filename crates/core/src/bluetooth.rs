@@ -16,6 +16,8 @@ pub enum DeviceKind {
 pub struct Bluetooth {
     pub name: String,
     pub connected: bool,
+    /// Whether it is in reach and talks to us. Headphones do so a moment before they are there for sound, or without ever being.
+    pub linked: bool,
     pub battery: Option<u8>,
     pub kind: DeviceKind,
     /// Its number in Windows; 0 if it has none.
@@ -106,6 +108,7 @@ pub fn devices(paired: Vec<Paired>, levels: &[Level], sound: &[(u128, bool)]) ->
         let ends: Vec<_> = sound.iter().filter(|e| numbers().any(|n| n == e.0)).collect();
         d.container = ends.first().map(|e| e.0).or(numbers().next()).unwrap_or(0);
         d.audio = !ends.is_empty();
+        d.linked = ways.iter().any(|p| p.connected);
         if d.audio {
             // Only the sound tells whether headphones are connected: the other half of them may stay with us without it.
             d.connected = ends.iter().any(|e| e.1);

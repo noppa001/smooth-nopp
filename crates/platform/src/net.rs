@@ -37,6 +37,16 @@ pub struct Asked {
     /// It has not done it.
     pub failed: bool,
 }
+/// What has happened to a device.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum News {
+    /// It is being connected, or let go.
+    Turns(bool),
+    /// It is connected now, or gone.
+    Is(bool),
+    /// It was on its way, and nothing came of it.
+    Nothing,
+}
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct Net {
     pub online: bool,
@@ -69,6 +79,10 @@ pub struct Net {
     pub devices: Vec<Bluetooth>,
     /// What they have not done yet, or not at all.
     pub asked: Vec<Asked>,
+    /// Headphones and speakers that have come by themselves, but are not there for sound yet.
+    pub coming: Vec<u128>,
+    /// Whether the devices were watched since the list before this one. Otherwise what is different in it may be old.
+    pub live: bool,
     /// How many times something was switched on or off here. What was read before the last of them is out of date.
     pub switched: u32,
 }
@@ -81,10 +95,37 @@ impl Net {
     pub fn asked(&self, d: &Bluetooth) -> Option<Asked> {
         self.asked.iter().find(|a| a.device == d.container).copied()
     }
-    fn listed(&mut self, devices: Vec<Bluetooth>) {
+    /// Whether it is just being connected, or let go, by us or by itself.
+    pub fn under_way(&self, d: &Bluetooth) -> Option<bool> {
+        match self.asked(d) {
+            Some(a) => (!a.failed).then_some(a.connect),
+            None => self.coming.contains(&d.container).then_some(true),
+        }
+    }
+    /// What there is to tell about headphones and speakers since then.
+    pub fn news<'a>(&'a self, was: &Net) -> Option<(&'a Bluetooth, News)> {
+        self.devices.iter().filter(|d| self.live && d.audio && d.container != 0).find_map(|d| {
+            let old = was.devices.iter().find(|o| o.container == d.container)?;
+            let news = match (was.under_way(old), self.under_way(d)) {
+                (before, Some(connect)) if before != Some(connect) => News::Turns(connect),
+                (_, None) if old.connected != d.connected => News::Is(d.connected),
+                (Some(_), None) => News::Nothing,
+                _ => return None,
+            };
+            Some((d, news))
+        })
+    }
+    /// `live`: they were watched since the last time. Gives those that have just come and are not there for sound yet.
+    fn listed(&mut self, devices: Vec<Bluetooth>, live: bool) -> Vec<u128> {
         // Done, or it has come or gone by itself since.
         self.asked.retain(|a| !devices.iter().any(|d| d.container == a.device && d.connected == a.connect));
-        self.devices = devices;
+        let waits = |d: &&Bluetooth| d.audio && d.container != 0 && d.linked && !d.connected;
+        self.coming.retain(|c| devices.iter().filter(waits).any(|d| d.container == *c));
+        let away = |d: &&Bluetooth| self.devices.iter().any(|o| o.container == d.container && !o.linked && !o.connected);
+        let new: Vec<u128> = devices.iter().filter(waits).filter(away).filter(|_| live).map(|d| d.container).collect();
+        self.coming.extend(&new);
+        (self.devices, self.live) = (devices, live);
+        new
     }
     fn ask(&mut self, device: u128, connect: bool) {
         self.asked.retain(|a| a.device != device);
@@ -152,6 +193,10 @@ pub enum Cmd {
     Devices,
     /// Say when one of them connects or leaves.
     WatchDevices(bool),
+    /// One of them has just done so.
+    Came,
+    /// See whether one that has come by itself is there for sound; so many looks are left.
+    Coming(u128, u8),
     WifiPower(bool),
     BluetoothPower(bool),
     /// Switch off everything that sends, or bring back what was on.
@@ -559,6 +604,7 @@ pub fn start(post: Post<Net>, changed: Post<()>) -> Sender<Cmd> {
         loop {
             let mut scan = matches!(cmd, Cmd::Scan);
             let mut devices = matches!(cmd, Cmd::Devices);
+            let mut live = !watchers.is_empty();
             net.switched += matches!(cmd, Cmd::WifiPower(_) | Cmd::BluetoothPower(_) | Cmd::Airplane(_) | Cmd::Hotspot(_)) as u32;
             match cmd {
                 Cmd::Scanned(until) => {
@@ -625,7 +671,31 @@ pub fn start(post: Post<Net>, changed: Post<()>) -> Sender<Cmd> {
                         let _ = w.Stop();
                     }
                     if on {
-                        watchers = watch_devices(&changed);
+                        let (changed, own) = (changed.clone(), own.clone());
+                        let came: Post<()> = std::sync::Arc::new(move |()| {
+                            let _ = own.send(Cmd::Came);
+                            changed(());
+                        });
+                        watchers = watch_devices(&came);
+                    }
+                    // How things are now. What was different before is no news.
+                    (devices, live) = (on, false);
+                }
+                Cmd::Came => {
+                    devices = true;
+                    // The sound of one that has left goes a little later.
+                    later(&own, 1500, Cmd::Devices);
+                }
+                Cmd::Coming(device, left) => {
+                    if net.coming.contains(&device) {
+                        if headset::ends().iter().any(|e| e.of == device && e.open) {
+                            devices = true;
+                        } else if left > 0 {
+                            later(&own, 700, Cmd::Coming(device, left - 1));
+                        } else {
+                            // It may only want to be near, and play for a phone.
+                            net.coming.retain(|c| *c != device);
+                        }
                     }
                 }
                 Cmd::Connect(ssid, pw) => {
@@ -704,9 +774,11 @@ pub fn start(post: Post<Net>, changed: Post<()>) -> Sender<Cmd> {
             }
             net.scanning = pending.is_some();
             if net.bluetooth != Some(true) {
-                net.listed(vec![]);
+                net.listed(vec![], false);
             } else if devices {
-                net.listed(paired());
+                for device in net.listed(paired(), live) {
+                    later(&own, 500, Cmd::Coming(device, 14));
+                }
             }
             if last.as_ref() != Some(&net) {
                 last = Some(net.clone());
@@ -875,11 +947,53 @@ mod tests {
         // Switched on after all, and what has been done does not come back when it leaves.
         for connected in [true, false] {
             a.connected = connected;
-            n.listed(vec![a.clone(), b.clone()]);
+            n.listed(vec![a.clone(), b.clone()], true);
             assert!(n.asked(&a).is_none());
         }
         n.ask(a.container, false);
         assert!(n.asked(&a).is_some_and(|x| !x.connect && !x.failed) && n.asked.len() == 1);
+    }
+    #[test]
+    fn headphones_that_come_by_themselves_are_on_their_way_until_they_sound() {
+        use super::News;
+        let at = |linked, connected| vec![Bluetooth { name: "A".into(), container: 1, audio: true, linked, connected, ..Default::default() }];
+        let mut n = super::Net::default();
+        // There before anybody looked: no news, whatever it does.
+        assert!(n.listed(at(true, false), false).is_empty() && n.coming.is_empty());
+        n.listed(at(false, false), true);
+        let mut step = |devices: Vec<Bluetooth>, live| {
+            let was = n.clone();
+            let new = n.listed(devices, live);
+            (new, n.news(&was).map(|(_, news)| news))
+        };
+        assert_eq!(step(at(true, false), true), (vec![1], Some(News::Turns(true))));
+        assert_eq!(step(at(true, false), true), (vec![], None), "told once");
+        assert_eq!(step(at(true, true), true), (vec![], Some(News::Is(true))));
+        // The link goes first, the sound after it.
+        assert_eq!(step(at(false, true), true), (vec![], None));
+        assert_eq!(step(at(false, false), true), (vec![], Some(News::Is(false))));
+        // Gone again before it was there, and one that stays without sound.
+        assert_eq!(step(at(true, false), true).1, Some(News::Turns(true)));
+        assert_eq!(step(at(false, false), true).1, Some(News::Nothing));
+        assert_eq!(step(at(true, false), true).0, [1]);
+        let was = n.clone();
+        n.coming.clear();
+        assert_eq!(n.news(&was).map(|x| x.1), Some(News::Nothing));
+        assert!(n.listed(at(true, false), true).is_empty(), "it is not on its way for ever");
+        // What nobody has watched is old.
+        let was = n.clone();
+        n.listed(at(true, true), false);
+        assert!(n.news(&was).is_none());
+        // Asked by the user.
+        n.live = true;
+        let was = n.clone();
+        n.ask(1, false);
+        assert_eq!(n.news(&was).map(|x| x.1), Some(News::Turns(false)));
+        // A mouse is there as soon as it is in reach.
+        let mouse = |linked| vec![Bluetooth { container: 2, linked, connected: linked, ..Default::default() }];
+        n.listed(mouse(false), true);
+        let was = n.clone();
+        assert!(n.listed(mouse(true), true).is_empty() && n.news(&was).is_none());
     }
     #[test]
     fn a_late_answer_does_not_end_joining_another_network() {

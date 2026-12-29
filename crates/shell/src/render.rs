@@ -675,8 +675,9 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                     "volume" => st.volume_until = Some(soon),
                     "louder" => (st.volume_until, st.louder) = (Some(soon), st.tasks.iter().find(|t| !t.windows.is_empty()).map(|t| (t.id.clone(), 0.4))),
                     "keyboard" => st.keyboard_until = Some(soon),
-                    "caps" => st.hint = Some(Hint { glyph: g::KEYBOARD, what: "Caps Lock".into(), how: tr("On"), until: soon }),
-                    "output" => st.hint = Some(Hint { glyph: g::HEADPHONES, what: "Headphones (WH-900)".into(), how: "", until: soon }),
+                    "caps" => st.hint = Some(Hint { glyph: g::KEYBOARD, what: "Caps Lock".into(), how: tr("On"), turns: false, until: soon }),
+                    "output" => st.hint = Some(Hint { glyph: g::HEADPHONES, what: "Headphones (WH-900)".into(), how: "", turns: false, until: soon }),
+                    "linking" => (st.hint, st.spin) = (Some(Hint { glyph: g::HEADPHONES, what: "WH-900".into(), how: tr("Connecting…"), turns: true, until: soon }), 0.1),
                     "light" => st.light = Some((0.7, soon)),
                     "greeting" | "date" | "weather" | "words" | "dot" => {
                         quiet(st);
@@ -1190,7 +1191,7 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
         stepped: None,
     };
     let wifi = |s: &str, signal, secure, known, connected| os::net::Wifi { ssid: s.into(), signal, secure, known, connected, profile: String::new() };
-    let bt = |n: u128, name: &str, kind, connected, battery| os::net::Bluetooth { name: name.into(), connected, battery, kind, container: n, audio: n < 4 };
+    let bt = |n: u128, name: &str, kind, connected, battery| os::net::Bluetooth { name: name.into(), connected, linked: connected, battery, kind, container: n, audio: n < 4 };
     let vpn = |name: &str, connected| os::vpn::Vpn { name: name.into(), connected };
     st.net = os::net::Net {
         online: true,

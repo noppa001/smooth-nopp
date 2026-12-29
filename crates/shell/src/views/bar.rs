@@ -1738,11 +1738,11 @@ fn tells(f: &mut Flow, st: &State, ctx: Ctx, what: Pill, wide: f32) {
         }
         Pill::Keyboard => {
             let Some(l) = st.keyboard.layout() else { return };
-            hint(f, g::KEYBOARD, &l.name, "", wide);
+            hint(f, g::KEYBOARD, &l.name, "", false, wide);
         }
         Pill::Hint => {
-            let Some(Hint { glyph, what, how, .. }) = &st.hint else { return };
-            hint(f, *glyph, what, how, wide);
+            let Some(Hint { glyph, what, how, turns, .. }) = &st.hint else { return };
+            hint(f, *glyph, what, how, *turns, wide);
         }
         Pill::Next(start, title) => {
             let min = (start - st.now + 59) / 60;
@@ -1768,13 +1768,17 @@ fn tells(f: &mut Flow, st: &State, ctx: Ctx, what: Pill, wide: f32) {
 }
 
 /// What has changed, in the middle of the pill.
-fn hint(f: &mut Flow, glyph: char, what: &str, how: &str, wide: f32) {
+fn hint(f: &mut Flow, glyph: char, what: &str, how: &str, turns: bool, wide: f32) {
     let c = f.c;
     let w = f.wide(what, 13.5, 600).min(230.0).ceil() + 1.0;
     let more = if how.is_empty() { 0.0 } else { 9.0 + f.wide(how, 12.5, 400).ceil() };
     let side = ((wide - 63.0 - w - more) / 2.0).max(0.0);
     f.gap(16.0 + side);
-    f.icon(glyph, 16.0, c.dim);
+    if turns {
+        f.add(18.0, |ui, r| ui.turning(r));
+    } else {
+        f.icon(glyph, 16.0, c.dim);
+    }
     f.gap(11.0);
     f.add(w, |ui, r| ui.text(what, r, 13.5, 600, c.text));
     if more > 0.0 {

@@ -742,7 +742,9 @@ impl App {
         self.pull_list();
         self.step_keys();
         // A light that blinks changes nothing but itself, and neither does what fades.
-        let small = self.dirty != 0 && self.dirty & !(topic::LIGHTS | topic::FADE) == 0;
+        // The panel with the devices has something that turns as well, and is no part of the bar.
+        let spins = self.panel().is_some_and(|w| views::topics(w) & topic::SPIN != 0);
+        let small = self.dirty != 0 && self.dirty & !(topic::LIGHTS | topic::FADE | if spins { 0 } else { topic::SPIN }) == 0;
         if small && self.screens.iter_mut().all(|s| s.relight(&self.st, self.motion, self.dirty).is_ok()) {
             self.dirty = 0;
         }
@@ -912,11 +914,12 @@ impl App {
         self.media_keys();
         // Without animations it stands still, and the words next to it say enough.
         let busy = match self.panel() {
-            Some(What::Quick(Quick::Bluetooth)) => self.st.net.asked.iter().any(|a| !a.failed),
+            Some(What::Quick(Quick::Bluetooth)) => self.st.net.asked.iter().any(|a| !a.failed) || !self.st.net.coming.is_empty(),
             Some(What::Quick(Quick::Vpn)) => self.st.net.dialing.is_some(),
             _ => false,
         };
-        let turns = busy && !self.motion.reduced;
+        let told = self.visible && self.st.hint.as_ref().is_some_and(|h| h.turns && h.until > Instant::now());
+        let turns = (busy || told) && !self.motion.reduced;
         if turns {
             self.after(Tick::Spin, 30);
         } else {
@@ -1644,12 +1647,13 @@ impl App {
     }
     /// The rings for batteries hear at once who comes and goes. What is left in them is read now and then, while they are seen.
     fn look_at_devices(&mut self) {
-        let on = self.st.cfg.status.devices && self.visible;
+        let rings = self.st.cfg.status.devices && self.visible;
+        let on = rings || self.visible && (self.st.cfg.pill.changes || matches!(self.panel(), Some(What::Quick(Quick::Bluetooth))));
         if on != self.devices.watched {
             (self.devices.watched, self.devices.next) = (on, Instant::now());
             let _ = self.to.net.send(net::Cmd::WatchDevices(on));
         }
-        if on && self.shows(|i| i == Island::Status) && !self.game {
+        if rings && self.shows(|i| i == Island::Status) && !self.game {
             self.at(Tick::Devices, self.devices.next);
         } else {
             self.cancel(Tick::Devices);
@@ -1886,7 +1890,10 @@ impl App {
                     let there = std::mem::replace(&mut self.output, self.st.sound.device.clone());
                     if let Some(d) = self.st.sound.devices.iter().find(|d| !there.is_empty() && d.id != there && d.id == self.st.sound.device) {
                         let (glyph, name) = (if d.headphones { g::HEADPHONES } else { g::SPEAKER }, d.name.clone());
-                        self.hint(glyph, &name, "");
+                        // One that is being told about already says it better.
+                        if !self.st.hint.as_ref().is_some_and(|h| h.until > Instant::now() && !h.how.is_empty() && name.contains(&h.what)) {
+                            self.hint(glyph, &name, "");
+                        }
                     }
                     if turned && self.bubble.1.volume(Instant::now()) {
                         self.instead_of_bubble();
@@ -1909,8 +1916,12 @@ impl App {
                     n.keep_switches(&st.net);
                 }
                 if st.net != n {
+                    let news = n.news(&st.net).map(|(d, news)| (d.clone(), news));
                     st.net = n;
                     self.dirty |= topic::NET;
+                    if let Some((d, news)) = news {
+                        self.device_told(&d, news);
+                    }
                 }
             }
             Msg::PeripheralBatteries(devices) => {
@@ -2862,8 +2873,26 @@ impl App {
     pub fn hint(&mut self, glyph: char, what: &str, how: &'static str) {
         if self.st.cfg.pill.changes {
             self.st.hush();
-            self.st.hint = Some(Hint { glyph, what: what.into(), how, until: Instant::now() + Duration::from_millis(1800) });
+            self.st.hint = Some(Hint { glyph, what: what.into(), how, turns: false, until: Instant::now() + Duration::from_millis(1800) });
             self.dirty |= topic::PILL;
+        }
+    }
+    /// Headphones or speakers come or go. While that lasts it stays in the pill, until there is news about them.
+    fn device_told(&mut self, d: &net::Bluetooth, news: net::News) {
+        let glyph = views::bar::device_glyph(d.kind);
+        match news {
+            net::News::Turns(connect) => {
+                self.hint(glyph, &d.name, if connect { tr("Connecting…") } else { tr("Disconnecting…") });
+                if let Some(h) = self.st.hint.as_mut().filter(|h| h.what == d.name) {
+                    (h.turns, h.until) = (true, Instant::now() + Duration::from_secs(15));
+                }
+            }
+            net::News::Is(connected) => self.hint(glyph, &d.name, if connected { tr("Connected") } else { "Disconnected" }),
+            net::News::Nothing => {
+                if self.st.hint.take_if(|h| h.turns && h.what == d.name).is_some() {
+                    self.dirty |= topic::PILL;
+                }
+            }
         }
     }
     /// Whether the pill shows the brightness, and not Windows. That needs a bar that can be seen: on the lock screen there is none.
