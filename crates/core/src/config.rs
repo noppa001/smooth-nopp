@@ -1270,7 +1270,7 @@ impl Default for General {
             clock: Clock::Auto,
             week_starts_monday: true,
             welcomed: false,
-            updates: false,
+            updates: true,
             renewed: true,
         }
     }

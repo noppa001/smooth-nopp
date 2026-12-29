@@ -14,7 +14,8 @@ use smooth_core::{rect, Rect};
 use std::rc::Rc;
 
 pub const W: f32 = 880.0;
-pub const H: f32 = 620.0;
+/// High enough for the names of all pages to be as big as in the original, which has fewer.
+pub const H: f32 = 856.0;
 const NAV: f32 = 216.0;
 const ROW_PAD: f32 = 16.0;
 const ROW_RADIUS: f32 = 14.0;
@@ -68,7 +69,7 @@ pub fn draw(ui: &mut Ui, p: Page) {
     let groups = groups();
     let finding = finding(ui.st);
     // All of it fits, also where the window has to be lower.
-    let each = ((nav.h - HEAD * groups.len() as f32) / Page::ALL.len() as f32).clamp(18.0, 34.0);
+    let each = ((nav.h - HEAD * groups.len() as f32) / Page::ALL.len() as f32).clamp(18.0, 36.0);
     for (name, pages) in groups {
         ui.text(name, nav.cut_top(HEAD).inset(11.0, 0.0).offset(0.0, 2.0), 11.5, 600, c.faint);
         for &x in pages {
@@ -80,7 +81,7 @@ pub fn draw(ui: &mut Ui, p: Page) {
             }
             ui.spot(r, name, 10.0, Act::Open(What::Settings(x))).role = Role::Radio(on);
             let mut q = r.inset(11.0, 0.0);
-            ui.p.icon(gl, q.cut_left(18.0), 14.0, if on { c.ink } else { c.dim });
+            ui.p.icon(gl, q.cut_left(18.0), 15.0, if on { c.ink } else { c.dim });
             q.cut_left(11.0);
             ui.text(name, q, 13.0, if on { 600 } else { 400 }, c.text);
             if x == Page::About && ui.st.update.newer().is_some() {
@@ -362,6 +363,7 @@ pub fn island_name(i: Island) -> &'static str {
 fn keys_of(p: Page) -> &'static [&'static str] {
     match p {
         Page::General => &[
+            "bar.keep_settings",
             "general.language",
             "general.size",
             "general.clock",
@@ -408,7 +410,6 @@ fn keys_of(p: Page) -> &'static [&'static str] {
             "bar.screens",
             "bar.apps_on",
             "bar.floating_panels",
-            "bar.keep_settings",
             "bar.hide",
             "bar.edge_glow",
             "bar.line",
@@ -584,6 +585,7 @@ fn general(l: &mut List) {
     l.amount(tr("Size"), "", &format!("{size}%"), (size - General::SIZE_MIN) / (General::SIZE_MAX - General::SIZE_MIN), Slide::Size);
     l.pick(tr("Clock"), "", picks!(cfg.general.clock, general.clock; tr("Automatic") => Clock::Auto, tr("24 h") => Clock::H24, tr("12 h") => Clock::H12));
     l.toggle(tr("Week starts on Monday"), "", cfg.general.week_starts_monday, |c| c.general.week_starts_monday ^= true);
+    l.toggle("Keep Settings open", "Behind the pill, Start and the other panels", cfg.bar.keep_settings, |c| c.bar.keep_settings ^= true);
     l.section("Windows");
     if !st.installed {
         l.button(tr("Install Smooth"), tr("Copies it to your programs and adds it to Start and to Installed apps"), tr("Install"), Act::Install);
@@ -789,7 +791,6 @@ fn bar(l: &mut List) {
     l.toggle(tr("Lock the layout"), tr("Islands and apps stay where they are"), cfg.bar.locked, |c| c.bar.locked ^= true);
     l.button(tr("Reset the layout"), tr("The islands you see at the start come back to their places"), tr("Reset"), Act::Set(Rc::new(|c| c.bar.reset_layout())));
     l.toggle(tr("Floating panels"), tr("Open panels without moving the icons on the bar"), cfg.bar.floating_panels, |c| c.bar.floating_panels ^= true);
-    l.toggle("Keep Settings open", "Behind the pill, Start and the other panels", cfg.bar.keep_settings, |c| c.bar.keep_settings ^= true);
     l.pick(tr("Mouse wheel over the bar"), "", picks!(cfg.bar.scrolling, bar.scrolling; tr("Volume") => Scrolling::Volume, tr("Switch desktops") => Scrolling::Desktops));
 }
 
@@ -1467,7 +1468,7 @@ fn about(l: &mut List) {
         (Stage::Rest, None) if u.looked.is_some() => l.button(&title, &format!("{} · {}", tr("This is the newest version"), last()), tr("Look again"), Act::LookForUpdate),
         (Stage::Rest, None) => l.button(&title, "", tr("Look for a new one"), Act::LookForUpdate),
     }
-    l.toggle(tr("Look for new versions"), "Your own build. Installing one from here puts Smooth Light in its place, without your extras", cfg.general.updates, |c| c.general.updates ^= true);
+    l.toggle(tr("Look for new versions"), tr("Asks GitHub a few times a day; nothing is installed by itself"), cfg.general.updates, |c| c.general.updates ^= true);
     l.note(tr("Free software under the GPL 3.0 licence. An independent project, not connected with Microsoft."));
     l.button(tr("Quit"), tr("The Windows taskbar comes back at once"), tr("Quit"), Act::Quit);
 }

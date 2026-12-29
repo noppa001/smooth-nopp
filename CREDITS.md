@@ -1,6 +1,10 @@
 # Credits
 
-Smooth Light is an unofficial, modified edition. Nearly all of it was made by other people.
+Smooth nopp is an unofficial, modified edition. Nearly all of it was made by other people.
+
+- **[RuslanAdyghe](https://github.com/RuslanAdyghe)**: [Smooth Light](https://github.com/RuslanAdyghe/smooth-liquid-glass) 0.6.1-light.9, on
+  which it is built. The rest of this list is from there.
+- **[sTim1312](https://github.com/sTim1312)**: the temperatures of the processor and the graphics card.
 
 - **[fursonek](https://github.com/fursonek)** and the [contributors to Smooth](https://github.com/fursonek/smooth/graphs/contributors):
   the program itself, [fursonek/smooth](https://github.com/fursonek/smooth), as of 29 December 2026.
@@ -23,7 +27,7 @@ Smooth Light is an unofficial, modified edition. Nearly all of it was made by ot
 The proposals were changed to fit this edition, so mistakes in them here are not their authors' fault. None of the people above
 have reviewed or endorsed it. Please do not take problems with this edition to them.
 
-The changes that are new in Smooth Light were written with Claude, an AI model by Anthropic, and tested on one computer.
+The changes that are new in Smooth Light, and those in Smooth nopp, were written with Claude, an AI model by Anthropic, and tested on one computer.
 
 Lyrics come from [LRCLIB](https://lrclib.net), weather from [Open-Meteo](https://open-meteo.com) (CC BY 4.0). Steam is a trademark of
 Valve, Windows of Microsoft and Spotify of Spotify AB. This project is not connected with any of them.
