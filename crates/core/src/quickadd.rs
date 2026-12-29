@@ -853,6 +853,10 @@ mod tests {
             ("nl", "Tandarts op 3 mei", "Tandarts", 130, None),
             ("nl", "Film vanavond om 8", "Film", 0, Some(1200)),
             ("nl", "Eten om 8 uur 's avonds", "Eten", 0, Some(1200)),
+            ("sv", "Tandläkare imorgon kl 15:30", "Tandläkare", 1, Some(930)),
+            ("sv", "Lunch på lördag klockan 12", "Lunch", 2, Some(720)),
+            ("sv", "Film i kväll kl. 8.30", "Film", 0, Some(1230)),
+            ("sv", "Tandläkare den 3 maj", "Tandläkare", 130, None),
         ];
         let wrong = all.iter().filter_map(|(code, text, title, ahead, time)| {
             let e = read(&say(&["en", code]), text, t, t)?;

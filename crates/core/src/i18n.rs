@@ -334,7 +334,7 @@ macro_rules! languages {
 }
 // English first, then by name. A new language is added here and gets its file in `lang/`.
 languages!(
-    "en" "id" "ca" "cs" "de" "es" "fr" "it" "hu" "nl" "pl" "pt" "sk" "vi" "tr"
+    "en" "id" "ca" "cs" "de" "es" "fr" "it" "hu" "nl" "pl" "pt" "sk" "sv" "vi" "tr"
     "kk" "ru" "uk" "bn" "th" "ja" "zh-cn" "zh-tw" "ko"
 );
 
@@ -546,6 +546,7 @@ mod tests {
             ("de-AT", "de"),
             ("ja-JP", "ja"),
             ("uk-UA", "uk"),
+            ("sv-SE", "sv"),
             ("nl-BE", "nl"),
             ("nl-NL", "nl"),
             ("kk-KZ", "kk"),
@@ -555,7 +556,7 @@ mod tests {
             ("sk-SK", "sk"),
             ("id-ID", "id"),
             ("ca-ES", "ca"),
-            ("sv-SE", "en"),
+            ("sw-KE", "en"),
         ];
         for (name, code) in some {
             assert_eq!(detect(name), code, "{name}");
