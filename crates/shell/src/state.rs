@@ -1986,6 +1986,16 @@ pub mod tests {
         (all, there) = (Hints::default(), None);
         all.wait(hint("Speakers", "", false), short, at(2500));
         assert!(all.next(&mut there, at(2500)));
+        // Headphones come. Where the sound goes is told when they are there, not on their way.
+        (all, there) = (Hints::default(), None);
+        all.say(&mut there, hint("A", "comes", true), long, false, at(0));
+        all.wait(hint("Headphones (A)", "", false), short, at(2500));
+        assert!(!all.next(&mut there, at(2600)));
+        all.say(&mut there, hint("A", "is there", false), short, false, at(4000));
+        all.come();
+        assert_eq!(says(&there), is("A", "is there"));
+        assert!(all.next(&mut there, at(5800)));
+        assert_eq!(says(&there), is("Headphones (A)", ""));
         // What goes on for long makes room and comes back, but not when it is over.
         (all, there) = (Hints::default(), None);
         all.say(&mut there, hint("A", "comes", true), long, false, at(0));

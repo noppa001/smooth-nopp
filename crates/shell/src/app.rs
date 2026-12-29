@@ -209,7 +209,7 @@ fn replace_pictures(have: &mut HashMap<isize, Rc<Bitmap>>, new: Vec<(isize, os::
     !same
 }
 
-/// So long after news about a Bluetooth device another sound output is no news of its own.
+/// So long the same news about a Bluetooth device are not told again.
 const DEVICE_NEWS: Duration = Duration::from_secs(8);
 /// About the batteries of Bluetooth devices.
 struct Devices {
@@ -2892,14 +2892,13 @@ impl App {
     }
     /// The sound comes from somewhere else now. `gone`: the output from before is not there any more.
     fn output_told(&mut self, d: &audio::Device, gone: Option<audio::Device>) {
-        let news = |b: &net::Bluetooth| self.device_news.as_ref().is_some_and(|n| n.0 == b.container && n.2.elapsed() < DEVICE_NEWS);
-        // Bluetooth headphones that come bring this about, and are told about themselves. Once is enough.
-        if self.st.net.owner(d).is_some_and(|b| !b.connected || news(b)) {
-            return;
-        }
+        let told = |b: &net::Bluetooth, on| self.device_news.as_ref().is_some_and(|n| (n.0, n.1) == (b.container, net::News::Is(on)) && n.2.elapsed() < DEVICE_NEWS);
         let glyph = if d.headphones { g::HEADPHONES } else { g::SPEAKER };
-        // That they have gone is known a little later, but told first.
-        if gone.and_then(|g| self.st.net.owner(&g).map(|b| !news(b))) == Some(true) {
+        // Bluetooth headphones that come or go bring this about. That is told first, though it may be known a little later.
+        let net = &self.st.net;
+        let comes = net.owner(d).is_some_and(|b| !b.connected && !told(b, true));
+        let goes = gone.is_some_and(|g| net.owner(&g).is_some_and(|b| !told(b, false)));
+        if comes || goes {
             if self.st.cfg.pill.changes {
                 let hint = Hint { glyph, what: d.name.clone(), how: "", turns: false, until: Instant::now() };
                 self.hints.wait(hint, self.hint_lasts(), Instant::now() + Duration::from_millis(2500));
