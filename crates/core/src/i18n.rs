@@ -335,7 +335,7 @@ macro_rules! languages {
 // English first, then by name. A new language is added here and gets its file in `lang/`.
 languages!(
     "en" "id" "ca" "cs" "da" "de" "es" "fr" "it" "hu" "nl" "nb" "pl" "pt" "sk" "fi" "sv" "vi" "tr"
-    "kk" "ru" "uk" "bn" "th" "ja" "zh-cn" "zh-tw" "ko"
+    "el" "kk" "ru" "uk" "bn" "th" "ja" "zh-cn" "zh-tw" "ko"
 );
 
 pub fn locales() -> &'static [Locale] {
@@ -546,6 +546,7 @@ mod tests {
             ("de-AT", "de"),
             ("ja-JP", "ja"),
             ("uk-UA", "uk"),
+            ("el-GR", "el"),
             ("fi-FI", "fi"),
             ("nn-NO", "nb"),
             ("nb-NO", "nb"),
