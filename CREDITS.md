@@ -21,4 +21,4 @@ Smooth nopp is an unofficial, modified version. Nearly all of it was made by oth
 
 Lyrics: [LRCLIB](https://lrclib.net). Weather: [Open-Meteo](https://open-meteo.com) (CC BY 4.0).
 
-None of them reviewed or endorsed this version, so please do not report its problems to them. Our own changes were written with Claude.
+None of them reviewed or endorsed this version, so please do not report its problems to them.
