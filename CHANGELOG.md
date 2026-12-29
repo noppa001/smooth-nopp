@@ -3,7 +3,7 @@
 Only what is different from the original. For everything else see the
 [changes of Smooth](https://github.com/fursonek/smooth/blob/main/CHANGELOG.md).
 
-## Unreleased
+## 0.7.1-nopp.1
 
 - The fixes for notifications of Smooth 0.7.1. Ours already had most of them; new is that the numbers on Store apps no longer come late.
 

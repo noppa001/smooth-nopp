@@ -32,7 +32,7 @@ in the menu of an app, the encrypted clipboard list, some of the AI limits. 0.7.
 - `shell/src/overlay.rs`: `relight` paints only what blinks or fades. `Shown::under` and `sink` keep the settings behind another panel.
 - `compose/src/glass.rs` (`pop_away`): how an island leaves the row.
 - `shell/src/ui.rs` (`spinner`), `Tick::Spin`: Bluetooth and VPN while they connect.
-- `core/src/release.rs`: updates come from `noppa001/smooth-nopp`, versions are `0.7.0-nopp.N`.
+- `core/src/release.rs`: updates come from `noppa001/smooth-nopp`, versions are `0.7.1-nopp.N`.
 
 Mind: one value in `[bar]` that cannot be read resets that whole section, so new kinds of values need a new name or a lenient reader.
 
@@ -49,7 +49,7 @@ A picture of a view: `smooth --render settings-general out.png`.
 
 ## Publishing
 
-Raise the version in `Cargo.toml` (and `Cargo.lock`, by building), add a `## 0.7.0-nopp.N` part to `CHANGELOG.md`, push to `nopp`.
+Raise the version in `Cargo.toml` (and `Cargo.lock`, by building), add a `## 0.7.1-nopp.N` part to `CHANGELOG.md`, push to `nopp`.
 GitHub builds it and leaves it as a draft under Releases. The owner tries it and clicks Publish release; only then does Smooth offer it.
 Until then every push builds the draft anew. Failed tests do not stop a draft, so read their results and tell the owner before publishing.
 Once a version is out, a push without a new number builds nothing.
