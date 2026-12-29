@@ -356,6 +356,22 @@ Not released yet. This is what is in so far; more is on its way.
 - A button in the panels of memory, processor, graphics card, disks and network opens the Task Manager.
 - A recycle bin at the end of the apps: click to open it, drop files on it, empty it from its menu. (Settings → Apps and windows, off)
 - A page of the settings, or all of them, can be put back to how they were at first. What you pinned, hid or named stays.
+- AI limits can show the session and the week of each account together: one ring around the other, two numbers beside them (Settings → AI
+  limits, off by default).
+- On the bar, choose between one ring, a ring for each account, numbers, numbers with the symbol of the service, or its name. A right click
+  on the island changes it too.
+- Smooth can ask Claude Code and Codex themselves how much is left, so the numbers stay right without a terminal. It starts them hidden, for
+  a moment, now and then, and never touches your sign-in (off by default).
+- Several accounts of Claude Code each show their own limits, named after the folder they are kept in.
+- The spending limit of Claude Enterprise shows with the sum that is left.
+- Services you pay by use can show what is left in money, such as "$12.40 left". The answers of DeepSeek and OpenRouter to a question for
+  the balance work as they are; the key stays with your own script.
+- Limits that Orca keeps on this PC can be shown (off by default).
+- What `agy usage --json` of Antigravity prints can be saved to a file and shown. Smooth does not start it, because Google does not want
+  other programs to.
+- With many accounts, the panel can put those of one service together in short lines (off by default).
+- The pill can tell when a session of GitHub Copilot or OpenCode is done or has a question, and a click opens it. OpenChamber is included
+  (Settings → Notifications, off by default).
 
 ### Better
 
@@ -431,6 +447,9 @@ Not released yet. This is what is in so far; more is on its way.
   Windows keeps closed to others, such as the virus scanner, are counted now too.
 - The panel of the processor tells how long Windows has been running.
 - The GitHub panel shows what you did in the last 7 and the last 30 days.
+- A file with limits of your own is read again as soon as it changes, not only every few minutes.
+- A click on a notification goes where the program wants it to, such as to the conversation, and not only to its window. Programs that name
+  nobody to tell are brought forward as before.
 
 ### Fixed
 
