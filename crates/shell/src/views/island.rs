@@ -82,7 +82,7 @@ pub fn draw(ui: &mut Ui, seq: u64) {
 
     let act = match &ni.toast.to {
         To::Sender if n.id == 0 => Act::IslandDismiss(seq),
-        To::Sender => Act::NoteOpen(n.id),
+        To::Sender | To::Flash => Act::NoteOpen(n.id),
         To::Thread(id) => Act::Agent(id.clone()),
         To::File(p) if smooth_core::downloads::starts_something(p) => Act::Reveal(p.clone()),
         To::File(p) => Act::Url(p.clone()),

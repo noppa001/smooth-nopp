@@ -5,7 +5,8 @@ use crate::date::Date;
 /// `comma`: the user writes decimals with one, so `1,500` is one and a half. Everybody else means fifteen hundred.
 /// `points`: and thousands with points. Where they are parted by spaces, as in Polish or French, `1.500` is one and a half too.
 pub fn eval(src: &str, comma: bool, points: bool) -> Option<f64> {
-    let s = src.trim().trim_end_matches('=');
+    let s = crate::quickadd::narrow(src);
+    let s = s.trim().trim_end_matches('=');
     // Names of functions and of mean the same with capitals.
     let s = s.to_lowercase();
     let s = match (comma, points) {
@@ -235,6 +236,8 @@ mod tests {
         ok("2+3*4-1", "13");
         ok("-2^2", "-4");
         ok("15% of 80", "12");
+        ok("۱۲+۳", "15");
+        ok("٢٫٥*٢", "5");
         ok("1,5 * 2", "3");
         ok("0.1+0.2", "0.3");
         ok("sqrt(2)*10", "14.1421356237");

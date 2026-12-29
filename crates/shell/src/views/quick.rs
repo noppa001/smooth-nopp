@@ -3,8 +3,9 @@ use super::bar::{battery_color, battery_glyph, device_color, device_glyph, net_g
 use crate::state::*;
 use crate::ui::*;
 use smooth_core::config::{Theme, Tile};
-use smooth_core::i18n::tr;
+use smooth_core::i18n::{pair, tr};
 use smooth_core::{rect, Rect};
+use smooth_platform::drives::Drive;
 use smooth_platform::net::{Bluetooth, Wifi};
 use smooth_platform::power::Mode;
 use smooth_platform::vpn;
@@ -212,6 +213,14 @@ fn small_height(st: &State) -> f32 {
     }
 }
 
+/// The drives that can be pulled out. With more of them there would be no room for the rest.
+fn drives(st: &State) -> &[Drive] {
+    let n = if st.cfg.quick.drives { st.drives.len().min(4) } else { 0 };
+    &st.drives[..n]
+}
+fn drives_height(st: &State) -> f32 {
+    drives(st).len() as f32 * 54.0
+}
 /// The icons in the background, and the last row.
 fn foot_height(st: &State) -> f32 {
     match tray(st).len().div_ceil(TRAY_COLS) {
@@ -225,7 +234,7 @@ pub fn size(st: &State, ctx: Ctx, q: Quick) -> (f32, f32) {
         Quick::Main => {
             let sliders = 1.0 + brightness(st, ctx).is_some() as u8 as f32;
             let player = if playing(st).is_some() { PLAYER + 12.0 } else { 0.0 };
-            PAD * 2.0 + player + tiles_height(tiles(st, true).len(), WIDE) + sliders * 48.0 + small_height(st) + foot_height(st)
+            PAD * 2.0 + player + tiles_height(tiles(st, true).len(), WIDE) + sliders * 48.0 + small_height(st) + drives_height(st) + foot_height(st)
         }
         Quick::Wifi | Quick::Bluetooth => 440.0,
         Quick::Vpn => (PAD * 2.0 + 48.0 + (st.net.vpns.len() as f32 * 48.0).max(150.0) + 46.0).min(440.0),
@@ -301,7 +310,7 @@ fn wide(ui: &mut Ui, r: Rect, t: Tile, glyph: char, title: &str, sub: &str, on: 
     }
     // Some have nothing to switch and only lead further.
     let role = if matches!(act, Act::Open(_) | Act::Url(_)) { Role::Button } else { Role::Toggle(on) };
-    let s = ui.spot(r, &format!("{title}: {sub}"), 17.0, act);
+    let s = ui.spot(r, &pair(title, sub), 17.0, act);
     s.role = role;
     s.alt = page(t);
     let mut a = r.inset(11.0, 0.0);
@@ -312,7 +321,7 @@ fn wide(ui: &mut Ui, r: Rect, t: Tile, glyph: char, title: &str, sub: &str, on: 
     if let Some(m) = more {
         let b = a.cut_right(22.0);
         ui.p.icon(g::RIGHT, b, 11.0, c.dim);
-        ui.spot(rect(b.x - 6.0, r.y, r.right() - b.x + 6.0, r.h), &format!("{title}: {}", tr("more")), 17.0, m);
+        ui.spot(rect(b.x - 6.0, r.y, r.right() - b.x + 6.0, r.h), &pair(title, tr("more")), 17.0, m);
     }
     ui.text(title, rect(a.x, a.cy() - 18.0, a.w, 18.0), 13.0, 600, c.text);
     ui.text(sub, rect(a.x, a.cy() + 1.0, a.w, 16.0), 11.5, 400, c.dim);
@@ -493,7 +502,7 @@ fn main(ui: &mut Ui, mut a: Rect) {
 
     // Use the tile area so the volume control and the tray stay under the pointer.
     let all = small_height(st);
-    let mut area = a.cut_top(all.min((a.h - foot_height(st)).max(SMALL.1)));
+    let mut area = a.cut_top(all.min((a.h - drives_height(st) - foot_height(st)).max(SMALL.1)));
     if st.mixer {
         ui.text(label, area.cut_top(28.0).inset(4.0, 0.0), 12.5, 600, c.dim);
         area.cut_bottom(12.0);
@@ -504,6 +513,10 @@ fn main(ui: &mut Ui, mut a: Rect) {
         ui.out.body = Some((area, all - 12.0));
     } else {
         small_tiles(ui, area);
+    }
+    for d in drives(st) {
+        drive(ui, a.cut_top(46.0), d);
+        a.cut_top(8.0);
     }
     let icons = tray(st);
     if !icons.is_empty() {
@@ -566,12 +579,16 @@ fn player(ui: &mut Ui, r: Rect, t: &smooth_platform::media::Track) {
     let toggle = if t.playing { (g::PAUSE, tr("Pause")) } else { (g::PLAY, tr("Play")) };
     let other = Cmd::Source(t.source.map_or(0, |i| (i + 1) % t.sources.max(1)));
     // From the right.
-    let keys = [
+    let mut keys = [
         (t.sources > 1, g::CAST, tr("Another player"), other),
         (t.can_next, g::NEXT, tr("Next"), Cmd::Next),
         (true, toggle.0, toggle.1, Cmd::Toggle),
         (t.can_prev, g::PREV, tr("Previous"), Cmd::Prev),
     ];
+    if st.rtl {
+        // A song runs from left to right in every language.
+        keys.reverse();
+    }
     for (_, glyph, label, cmd) in keys.into_iter().filter(|k| k.0) {
         let s = ui.icon_button(a.cut_right(32.0).center(32.0, 32.0), glyph, label, Act::Media(cmd));
         if other == cmd {
@@ -591,9 +608,9 @@ fn player(ui: &mut Ui, r: Rect, t: &smooth_platform::media::Track) {
         let v = (t.now() / t.duration) as f32;
         let bar = rect(line.x, line.bottom() - 5.0, line.w - 4.0, 3.0);
         ui.p.fill(bar, 1.5, c.track);
-        ui.p.fill(rect(bar.x, bar.y, (bar.w * v).max(3.0), bar.h), 1.5, tint);
+        ui.p.fill(ui.fixed(rect(bar.x, bar.y, (bar.w * v).max(3.0), bar.h), bar), 1.5, tint);
         if t.can_seek {
-            ui.p.circle(bar.x + bar.w * v, bar.cy(), 4.5, tint.mix(c.text, 0.3));
+            ui.p.circle(ui.fixed(rect(bar.x + bar.w * v, bar.y, 0.0, bar.h), bar).x, bar.cy(), 4.5, tint.mix(c.text, 0.3));
             // Taller than it looks, or it is hard to hit.
             let s = ui.spot(rect(bar.x, line.y, bar.w, r.bottom() - line.y), tr("Position"), 0.0, Act::Slide(Slide::Seek));
             s.role = Role::Slider;
@@ -602,6 +619,30 @@ fn player(ui: &mut Ui, r: Rect, t: &smooth_platform::media::Track) {
         }
     }
 }
+/// A click opens it, the button lets go of it.
+fn drive(ui: &mut Ui, r: Rect, d: &Drive) {
+    let c = ui.c;
+    let (name, going) = (d.name(), ui.st.ejecting.contains(&d.number));
+    let free = || d.free().map(|n| tr("{} free").replace("{}", &bytes(n))).unwrap_or_default();
+    let sub = if going { tr("Ejecting…").into() } else { free() };
+    ui.card(r);
+    let mut q = r.inset(14.0, 0.0);
+    ui.p.icon(g::USB, q.cut_left(20.0), 16.0, c.text);
+    q.cut_left(12.0);
+    let label = tr("Eject");
+    let b = q.cut_right(ui.p.measure(label, 12.0, 600) + 24.0);
+    let b = b.center(b.w, 28.0);
+    q.cut_right(8.0);
+    ui.text(&name, if sub.is_empty() { q } else { rect(q.x, q.y + 5.0, q.w, 19.0) }, 13.0, 600, c.text);
+    ui.text(&sub, rect(q.x, q.y + 23.0, q.w, 16.0), 11.5, 400, c.dim);
+    if let Some(first) = d.disks.first().filter(|_| !going) {
+        ui.spot(r, &name, 16.0, Act::Url(format!("{}:\\", first.letter))).detail = sub;
+        ui.plate(b, 10.0, c.track);
+        ui.center(label, b, 12.0, 600, c.text);
+        ui.spot(b, &pair(label, name), 10.0, Act::Eject(d.number));
+    }
+}
+
 /// What the battery is doing, in words.
 pub fn battery(b: &smooth_platform::power::Battery) -> String {
     if b.charging {
@@ -872,7 +913,7 @@ pub fn body(ui: &mut Ui, q: Quick) {
 fn part(ui: &mut Ui, r: Rect, title: &str, page: &str) {
     let mut r = r.inset(4.0, 0.0);
     let more = tr("Windows settings");
-    let b = ui.icon_button(r.cut_right(28.0).center(28.0, 28.0), g::SETTINGS, &format!("{title}: {more}"), Act::Url(page.into()));
+    let b = ui.icon_button(r.cut_right(28.0).center(28.0, 28.0), g::SETTINGS, &pair(title, more), Act::Url(page.into()));
     b.tip = Some(more.into());
     ui.text(title, r, 12.5, 600, ui.c.dim);
 }

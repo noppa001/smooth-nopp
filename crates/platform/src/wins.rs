@@ -3,7 +3,7 @@ use crate::image::{self, Pixels};
 use crate::util::{file_stem, hwnd, id, process_path, reg_keys, reg_text, reg_u32, text};
 use crate::Post;
 use smooth_core::config::Profile;
-use smooth_core::layout::land;
+use smooth_core::layout::{follow_room, land, Sides};
 use smooth_core::tasks::Aside;
 use smooth_core::{rect, Rect};
 use std::cell::{Cell, OnceCell, RefCell};
@@ -386,6 +386,35 @@ pub fn front(h: isize) {
     crate::util::foreground(unsafe { GetLastActivePopup(hwnd(h)) });
 }
 
+/// Move what is maximised to the room there is now, for each screen: its number, the old room and the new one. Windows does that by
+/// itself, but not always, and not always all the way. What is full screen stays as it is.
+pub fn follow(rooms: &[(isize, Sides, Sides)]) {
+    for h in all() {
+        unsafe {
+            let mut r = RECT::default();
+            let filled = IsWindowVisible(h).as_bool() && IsZoomed(h).as_bool() && !IsIconic(h).as_bool();
+            if !filled || pid(h) == GetCurrentProcessId() || GetWindowRect(h, &mut r).is_err() || fullscreen(h.0 as isize).is_some() {
+                continue;
+            }
+            let monitor = MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST);
+            let mut m = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+            let Some((_, old, new)) = rooms.iter().find(|x| x.0 == monitor.0 as isize) else { continue };
+            if !GetMonitorInfoW(monitor, &mut m).as_bool() {
+                continue;
+            }
+            let (now, s) = ([r.left, r.top, r.right, r.bottom], m.rcMonitor);
+            let most = 20 * GetDpiForWindow(h).max(96) as i32 / 96;
+            // On the way from one room to the other all of the screen is free for a moment. Whoever covers that without a border
+            // may do so on purpose.
+            let between = || (now[0] < s.left).then(|| follow_room(now, [s.left, s.top, s.right, s.bottom], *new, most)).flatten();
+            if let Some([x, y, right, bottom]) = follow_room(now, *old, *new, most).or_else(between) {
+                // It stays maximised and keeps the size it goes back to.
+                let _ = SetWindowPos(h, None, x, y, right - x, bottom - y, SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS);
+            }
+        }
+    }
+}
+
 /// Let whoever wants to come to the front, as far as this is ours to give.
 pub fn let_forward() {
     unsafe {
@@ -669,6 +698,38 @@ pub fn maximized(h: isize, monitor: isize) -> bool {
         let w = hwnd(h);
         h != 0 && IsWindowVisible(w).as_bool() && !cloaked(w) && IsZoomed(w).as_bool() && MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST).0 as isize == monitor
     }
+}
+/// Is this a window for a moment, right over `ours`? A screenshot tool puts one over everything, and the taskbar would not show
+/// it. It hides the bar without any help. One that left for it would come back afterwards, as if something had happened.
+pub fn lies_over(h: isize, ours: isize) -> bool {
+    let top = WINDOW_EX_STYLE(unsafe { GetWindowLongW(hwnd(h), GWL_EXSTYLE) } as u32).contains(WS_EX_TOPMOST);
+    top && !stays(h) && above(h, ours) && !game_running()
+}
+fn above(h: isize, other: isize) -> bool {
+    let next = |w: &HWND| unsafe { GetWindow(*w, GW_HWNDNEXT).ok() };
+    // The order can change while we walk through it.
+    std::iter::successors(Some(hwnd(h)), next).skip(1).take(1000).any(|w| id(w) == other)
+}
+/// The monitors filled with the picture of a smaller game. Lossless Scaling shows it in a window like those of the overlays that
+/// `fullscreen` leaves out, and nothing but the name of the program tells them apart.
+pub fn scaled() -> Vec<isize> {
+    let on = |w: HWND| unsafe {
+        let ex = WINDOW_EX_STYLE(GetWindowLongW(w, GWL_EXSTYLE) as u32);
+        // What takes longer comes last. Few windows are above all others, and hardly one of them is as large as this.
+        if !ex.contains(WS_EX_TOPMOST) || !IsWindowVisible(w).as_bool() || cloaked(w) {
+            return None;
+        }
+        let mut r = RECT::default();
+        GetWindowRect(w, &mut r).ok()?;
+        let m = MonitorFromWindow(w, MONITOR_DEFAULTTONULL);
+        let mut i = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+        let there = GetMonitorInfoW(m, &mut i).as_bool() && is_fullscreen_window(&class(w), WINDOW_STYLE(GetWindowLongW(w, GWL_STYLE) as u32), IsZoomed(w).as_bool(), r, i.rcMonitor, || false);
+        (there && process_path(pid(w)).is_some_and(|exe| is_scaler(&exe))).then_some(m.0 as isize)
+    };
+    all().into_iter().filter_map(on).collect()
+}
+fn is_scaler(exe: &str) -> bool {
+    file_stem(exe).eq_ignore_ascii_case("LosslessScaling")
 }
 /// Does what is visible of a window reach into this part of a monitor (`left, top, right, bottom`)?
 pub fn reaches(h: isize, monitor: isize, (l, t, r, b): (i32, i32, i32, i32)) -> bool {
@@ -1018,8 +1079,12 @@ pub fn watch(post: Post<Change>) {
 
 /// A readable name for a program without one: its file description, else the file name.
 pub fn describe(exe: &str) -> String {
+    says(exe, "FileDescription").unwrap_or_else(|| file_stem(exe))
+}
+/// What a program says about itself in its file: `ProductName`, `ProductVersion` and so on.
+pub fn says(exe: &str, what: &str) -> Option<String> {
     use windows::Win32::Storage::FileSystem::*;
-    let read = || unsafe {
+    unsafe {
         let p = HSTRING::from(exe);
         let n = GetFileVersionInfoSizeW(&p, None);
         if n == 0 {
@@ -1032,14 +1097,13 @@ pub fn describe(exe: &str) -> String {
             return None;
         }
         let t = std::slice::from_raw_parts(q as *const u16, 2);
-        let key = HSTRING::from(format!(r"\StringFileInfo\{:04x}{:04x}\FileDescription", t[0], t[1]));
+        let key = HSTRING::from(format!(r"\StringFileInfo\{:04x}{:04x}\{what}", t[0], t[1]));
         if !VerQueryValueW(b.as_ptr() as _, &key, &mut q, &mut len).as_bool() || len < 2 {
             return None;
         }
         let s = text(std::slice::from_raw_parts(q as *const u16, len as usize));
         (!s.trim().is_empty()).then(|| s.trim().to_string())
-    };
-    read().unwrap_or_else(|| file_stem(exe))
+    }
 }
 
 #[cfg(test)]
@@ -1158,6 +1222,25 @@ mod tests {
         assert!(!desktop_covers_rect("WorkerW", mon1, mon2, false));
         assert!(desktop_covers_rect("Shell_TrayWnd", mon1, mon1, true));
         assert!(!desktop_covers_rect("Shell_TrayWnd", virtual_desk, mon2, false));
+    }
+    #[test]
+    fn what_lies_over_the_bar_does_not_move_it() {
+        let make = |ex| id(unsafe { CreateWindowExW(ex, w!("STATIC"), None, WS_POPUP, 0, 0, 10, 10, None, None, None, None) }.unwrap());
+        let bar = make(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE);
+        let (shot, low) = (make(WS_EX_TOPMOST | WS_EX_TOOLWINDOW), make(WS_EX_TOOLWINDOW));
+        assert!(lies_over(shot, bar));
+        assert!(!lies_over(bar, shot), "the bar would be seen in front of it");
+        assert!(!lies_over(low, bar), "not above it by itself");
+        for h in [bar, shot, low] {
+            let _ = unsafe { DestroyWindow(hwnd(h)) };
+        }
+    }
+    #[test]
+    fn one_program_scales_games() {
+        assert!(is_scaler(r"C:\SteamLibrary\steamapps\common\Lossless Scaling\LosslessScaling.exe") && is_scaler(r"d:\losslessscaling.exe"));
+        for other in [r"C:\Discord\Discord.exe", r"C:\Games\FakeLosslessScaling.exe", ""] {
+            assert!(!is_scaler(other), "{other}");
+        }
     }
     #[test]
     fn click_through_and_overlay_styles() {

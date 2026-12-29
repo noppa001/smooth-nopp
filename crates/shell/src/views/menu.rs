@@ -3,7 +3,7 @@ use crate::search;
 use crate::state::*;
 use crate::ui::*;
 use smooth_compose::painter::Shared;
-use smooth_core::config::{AtRest, Config, DateShows, Engine};
+use smooth_core::config::{AtRest, Calendar, Config, DateShows, Detail, Engine};
 use smooth_core::i18n::tr;
 use smooth_core::jumps;
 use smooth_core::removal::{self, Remove};
@@ -54,13 +54,19 @@ fn items(st: &State, ctx: Ctx, m: &Menu) -> Vec<Option<Item>> {
                 if !group.title.is_empty() {
                     v.push(i(QUESTION, &group.title, Act::None));
                 }
-                v.extend(group.jumps.into_iter().map(|j| i(glyph, &j.label, Act::Jump(j.exe, j.args))));
+                let act = |j: &jumps::Jump| if j.exe.is_empty() { Act::Document(id.clone(), j.args.clone()) } else { Act::Jump(j.exe.clone(), j.args.clone()) };
+                v.extend(group.jumps.iter().map(|j| i(glyph, &j.label, act(j))));
                 v.push(None);
             }
             if open && !game {
                 v.push(i(g::ADD, tr("New window"), Act::NewWindow(id.clone())));
             } else if !open {
                 v.push(i(g::WINDOW, tr("Open"), Act::Launch(id.clone())));
+            }
+            if st.in_tray {
+                let (k, on) = (id.clone(), st.cfg.bar.by_tray.contains(id));
+                let act = Act::Set(std::rc::Rc::new(move |c: &mut Config| if on { c.bar.by_tray.retain(|x| *x != k) } else { c.bar.by_tray.push(k.clone()) }));
+                v.push(i(if on { g::CHECK } else { NONE }, tr("Open by its tray icon"), act));
             }
             if !game {
                 v.push(i(g::SHIELD, tr("Run as administrator"), Act::Admin(id.clone())));
@@ -222,6 +228,22 @@ fn items(st: &State, ctx: Ctx, m: &Menu) -> Vec<Option<Item>> {
             v.extend(smooth_core::i18n::locales().iter().map(|l| line(l.code, l.name())));
             v
         }
+        Menu::Calendar => {
+            let line = |of: Calendar| {
+                i(if st.cfg.general.calendar == of { g::CHECK } else { NONE }, super::settings::calendar_name(of), Act::Set(std::rc::Rc::new(move |c: &mut Config| c.general.calendar = of)))
+            };
+            Calendar::MAIN.map(line).into()
+        }
+        Menu::SecondCalendar => {
+            let line = |of: Calendar| {
+                i(
+                    if st.cfg.general.second_calendar == of { g::CHECK } else { NONE },
+                    super::settings::calendar_name(of),
+                    Act::Set(std::rc::Rc::new(move |c: &mut Config| c.general.second_calendar = of)),
+                )
+            };
+            Calendar::ALL.iter().filter(|of| **of != st.cfg.general.calendar).map(|of| line(*of)).collect()
+        }
         Menu::Fonts => {
             let now = st.cfg.look.font.as_str();
             let line = |font: &str, label: &str| {
@@ -303,6 +325,11 @@ fn items(st: &State, ctx: Ctx, m: &Menu) -> Vec<Option<Item>> {
         Menu::RecycleBin => {
             vec![i(g::FOLDER, tr("Open"), Act::Url(super::bar::BIN.into())), None, bad(g::DELETE, tr("Empty Recycle Bin"), Act::EmptyRecycleBin)]
         }
+        Menu::Limits => {
+            let now = st.cfg.ai.detail;
+            let line = |(which, label): (Detail, &str)| i(if now == which { g::CHECK } else { NONE }, label, Act::Set(std::rc::Rc::new(move |c| c.ai.detail = which)));
+            super::settings::details().map(line).into()
+        }
         Menu::Power => {
             let mut v = vec![i(g::LOCK, tr("Lock"), Act::Session(Session::Lock)), i(g::MOON, tr("Sleep"), Act::Session(Session::Sleep))];
             if st.can_hibernate {
@@ -330,6 +357,13 @@ fn items(st: &State, ctx: Ctx, m: &Menu) -> Vec<Option<Item>> {
             Some(Item { glyph: g::BRUSH, label: "Enable Liquid Glass".into(), act: Act::EnableLiquidGlass, bad: false }),
             i(g::CLOSE, tr("Cancel"), Act::None),
         ],
+        Menu::Sender(id, flash) => {
+            let mut v = vec![i(if st.cfg.alerts.muted.contains(id) { g::CHECK } else { g::MUTE }, &tr("Keep {} quiet").replace("{}", &st.app_name(id)), Act::Hush(id.clone(), false))];
+            if *flash {
+                v.push(i(g::HIDE, tr("Ignore when it flashes"), Act::Hush(id.clone(), true)));
+            }
+            v
+        }
         Menu::Stash(id) => {
             let Some(x) = st.stash.items.iter().find(|i| i.id == *id) else { return vec![] };
             let mut v = vec![

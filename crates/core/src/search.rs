@@ -33,6 +33,13 @@ pub fn fold(c: char) -> char {
         'ύ' | 'ϋ' | 'ΰ' => 'υ',
         'ώ' => 'ω',
         'ς' => 'σ',
+        // Arabic is typed without the signs on its letters, and a Persian keyboard has two letters of its own.
+        'أ' | 'إ' | 'آ' | 'ٱ' => 'ا',
+        'ي' | 'ى' | 'ئ' => 'ی',
+        'ك' => 'ک',
+        'ة' => 'ه',
+        'ؤ' => 'و',
+        '\u{660}'..='\u{669}' | '\u{6f0}'..='\u{6f9}' => (b'0' + (c as u32 & 15) as u8) as char,
         c => c,
     }
 }
@@ -48,9 +55,10 @@ fn both(c: char) -> Option<[char; 2]> {
         _ => return None,
     })
 }
-/// Some keyboards write an accent behind its letter, as a character of its own.
+/// Some keyboards write an accent behind its letter, as a character of its own. So are the short vowels of Arabic, the line
+/// that makes a word longer, and what keeps two Persian letters apart, which many leave out.
 fn accent(c: &char) -> bool {
-    matches!(c, '\u{300}'..='\u{36f}')
+    matches!(c, '\u{300}'..='\u{36f}' | '\u{640}' | '\u{64b}'..='\u{65f}' | '\u{670}' | '\u{200c}')
 }
 fn letters(text: &str) -> Vec<char> {
     let mut out = Vec::with_capacity(text.len());
@@ -327,6 +335,11 @@ mod tests {
             ("irenginiu tvarkytuve", "Įrenginių tvarkytuvė"),
             ("ηχοσ", "Ήχος"),
             ("ρολοι", "Ρολόι"),
+            ("الاعدادات", "الإعدادات"),
+            ("نافذه", "نافذة"),
+            ("مؤقت", "مُؤقّت"),
+            ("پیشنمایش", "پيش\u{200c}نمايش"),
+            ("ويندوز 11", "ویندوز ۱۱"),
         ] {
             assert!(score(typed, name).is_some(), "{typed}");
             assert_eq!(score(typed, name), score(name, name), "{typed}");

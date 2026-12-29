@@ -7,6 +7,10 @@ Only what is different from the original. For everything else see the
 
 - The pill can tell when the battery of a Bluetooth device gets low: at 10, 15, 20 or 30 %.
 - It can tell when a USB drive is plugged in or taken out.
+- Everything of Smooth Light 0.7.0-light.1, and with it the rest of Smooth 0.7.0: the bar upright at the left or right edge, USB drives to eject in
+  the quick settings, recent files in the menu of an app, a second calendar, languages from right to left, more AI limits.
+- Fixed: tray icons that were missing, the bar going away for screenshot tools, a gap beside a maximised Windows Terminal.
+- The clipboard list is encrypted on the disk now. An older version would start with an empty one.
 
 ## 0.7.1-nopp.2
 

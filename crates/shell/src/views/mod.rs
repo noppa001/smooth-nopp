@@ -3,6 +3,7 @@ pub mod bar;
 pub mod clips;
 pub mod home;
 pub mod island;
+pub mod marks;
 pub mod menu;
 pub mod note;
 pub mod quick;
@@ -190,7 +191,7 @@ pub fn key(st: &State, w: &What, monitor: isize) -> Key {
                 p => format!("{p:?}"),
             },
             // The keys come up by themselves, a little with every frame.
-            if st.pill(monitor) == Pill::Media && bar::singing(st) { "words".into() } else { String::new() },
+            if st.pill(monitor) == Pill::Media && bar::singing(st) { "words" } else { "" }.to_string() + if st.pill_lies(monitor) { " lies" } else { "" },
         ),
         What::Island(i) => (format!("{i:?}{}", keeps_row(st, monitor, *i)), String::new()),
         What::Note => (st.toast.as_ref().map_or(String::new(), |t| format!("note{}{}", t.note.id, t.note.title)), String::new()),
@@ -264,10 +265,10 @@ pub fn swatch(t: &str) -> Option<smooth_core::color::Color> {
     t.starts_with('#').then(|| smooth_core::color::Color::parse(t)).flatten()
 }
 
-/// Corner radius of the glass.
-pub fn radius(st: &State, w: &What, h: f32) -> f32 {
-    let round = match w {
-        What::Island(_) => (h / 2.0).min(24.0),
+/// Corner radius of glass of that size.
+pub fn radius(st: &State, what: &What, (w, h): (f32, f32)) -> f32 {
+    let round = match what {
+        What::Island(_) => (w.min(h) / 2.0).min(24.0),
         What::Menu(_) | What::Widget(smooth_core::config::Island::Tray) => 18.0,
         What::Carried(_) => 15.0,
         What::Tip(_) => 11.0,
@@ -371,9 +372,14 @@ pub fn draw_all(ui: &mut Ui, w: &What) {
 }
 /// How wide the panels with those buttons are.
 pub const PANEL: f32 = 400.0;
-/// Whether an island keeps its buttons in sight when it turns into a panel.
-pub fn keeps_row(st: &State, monitor: isize, i: Island) -> bool {
+/// Whether an island has several buttons, each with a panel of its own.
+pub fn has_buttons(st: &State, monitor: isize, i: Island) -> bool {
     i == Island::Status || st.stats_on(monitor).first() == Some(&i)
+}
+/// Whether an island keeps its buttons in sight when it turns into a panel. On an upright bar none does, and the buttons,
+/// which stand below each other there, are part of its own picture.
+pub fn keeps_row(st: &State, monitor: isize, i: Island) -> bool {
+    !st.cfg.bar.edge.upright() && has_buttons(st, monitor, i)
 }
 /// The island whose buttons a panel keeps, if it keeps any.
 pub fn row_of(st: &State, monitor: isize, w: &What) -> Island {

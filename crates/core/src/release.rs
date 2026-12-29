@@ -52,9 +52,8 @@ pub enum Note {
 pub struct Release {
     pub version: Version,
     pub notes: Vec<Note>,
-    /// Where the program can be fetched, and the same for somebody who has signed in.
+    /// Where the program can be fetched.
     pub url: String,
-    pub api: String,
     pub size: u64,
     /// SHA-256 in small hexadecimal letters.
     pub sum: String,
@@ -81,14 +80,11 @@ fn one(v: &Value) -> Option<Release> {
         version,
         notes: notes(&changes(&body, version).unwrap_or(body)),
         url: text(file, "browser_download_url"),
-        api: text(file, "url"),
         size: file.get("size")?.as_u64()?,
         sum: digest.strip_prefix("sha256:")?.into(),
         page: text(v, "html_url"),
     };
-    let ours = r.url.starts_with(&format!("https://github.com/{REPO}/releases/download/"))
-        && r.api.starts_with(&format!("https://api.github.com/repos/{REPO}/releases/assets/"))
-        && r.page.starts_with(&format!("https://github.com/{REPO}/releases/"));
+    let ours = r.url.starts_with(&format!("https://github.com/{REPO}/releases/download/")) && r.page.starts_with(&format!("https://github.com/{REPO}/releases/"));
     let whole = r.sum.len() == 64 && r.sum.bytes().all(|b| b.is_ascii_hexdigit()) && (1..=LARGEST).contains(&r.size);
     (ours && whole).then_some(r)
 }

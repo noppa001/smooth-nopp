@@ -142,6 +142,8 @@ impl Path {
     }
     /// The part of the way that is done, every `STEP`, for somebody who is in a hurry by `haste`.
     fn steps(&self, haste: f32) -> Vec<f32> {
+        // Without any haste it would take forever, and need as much room.
+        let haste = if haste.is_finite() { haste.max(0.02) } else { 1.0 };
         match *self {
             Path::Jump => vec![1.0],
             Path::Spring(s) => {

@@ -131,12 +131,12 @@ fn time_at(say: Say, low: &[String], at: usize) -> Option<(i64, usize, bool)> {
         }
     }
     // In front of a mere number these are ordinary words: "Arzt am 3 Mai", "I am 5 minutes late", "In the evening 3 friends
-    // come", "Por la noche 3 pastillas". Not so "in the evening at 7".
+    // come", "Por la noche 3 pastillas", "Ce soir 6 personnes". Not so "in the evening at 7".
     if let Some(n) = phrase(say, |w| &w.half, low, i).filter(|_| t.m.is_none()) {
         t.m = Some(30);
         i += n;
     }
-    let before = before.filter(|(_, n)| t.sure || !["am", "in", "en", "por"].contains(&low[at].as_str()) || ends_with(say, |w| &w.at, &low[..at + n]) > 0);
+    let before = before.filter(|(_, n)| t.sure || !["am", "in", "en", "por", "ce", "cet", "matin", "soir"].contains(&low[at].as_str()) || ends_with(say, |w| &w.at, &low[..at + n]) > 0);
     let after = half(i).filter(|_| before.is_none() && t.pm.is_none());
     i += after.map_or(0, |h| h.1);
     t.pm = t.pm.or(before.or(after).map(|h| h.0));
@@ -192,7 +192,7 @@ fn joined(say: Say, low: &[String], at: usize) -> bool {
     say.iter().any(|w| w.short.contains(&low[at].as_str()) && ends_with(&[*w], |w| &w.joiners, &low[..at]) > 0)
 }
 /// A short form is a day after a joiner ("on sat", "w pt"), or when it is not the first word and nothing but a time follows
-/// it ("Dentist sat 3pm", "Dentist sat at 3"). Never right after "the".
+/// it ("Dentist sat 3pm", "Dentist sat at 3"). Never right after an article: "the sun", "la mer".
 fn means_day(say: Say, low: &[String], at: usize, n: usize, today: Date) -> bool {
     if joined(say, low, at) {
         return true;
@@ -202,7 +202,7 @@ fn means_day(say: Say, low: &[String], at: usize, n: usize, today: Date) -> bool
         let at = rest + phrase(say, |w| &w.at, low, rest).unwrap_or(0);
         time_at(say, low, at).map(|t| at + t.1).or_else(|| Some(rest + plain_hour(say, low, rest, true, today)?.1))
     };
-    at > 0 && low[at - 1] != "the" && (rest == low.len() || time() == Some(low.len()))
+    at > 0 && !has(say, |w| &w.articles, &low[at - 1]) && (rest == low.len() || time() == Some(low.len()))
 }
 /// A month that is named from `at` on, how many words that takes, and whether nothing else is written like this behind the
 /// number of a day. `behind`: one stands in front of it. If not, accents must be right: "Marco 5" is not `março`.
@@ -427,7 +427,7 @@ fn read(say: Say, text: &str, today: Date, page: Date) -> Option<Entry> {
     }
     let toks: Vec<&str> = text.split_whitespace().collect();
     // The point of a large Turkish `İ` is a sign of its own when it is small.
-    let low: Vec<String> = toks.iter().map(|t| bare(t).to_lowercase().replace('\u{307}', "")).collect();
+    let low: Vec<String> = toks.iter().map(|t| bare(&narrow(t)).to_lowercase().replace('\u{307}', "")).collect();
     let mut day = None;
     let mut minutes = None;
     // The places of the words that make the title.
@@ -483,7 +483,7 @@ fn read(say: Say, text: &str, today: Date, page: Date) -> Option<Entry> {
         words.push(i);
         i += 1;
     }
-    let title = words.iter().map(|i| toks[*i]).collect::<Vec<_>>().join(" ").trim_matches([',', ' ']).to_string();
+    let title = words.iter().map(|i| toks[*i]).collect::<Vec<_>>().join(" ").trim_matches([',', '،', ' ']).to_string();
     (!title.is_empty()).then_some(Entry { title, day: day.unwrap_or(page), minutes })
 }
 
@@ -544,11 +544,16 @@ fn bare(word: &str) -> &str {
         end
     }
 }
-/// The wide letters and signs of a Chinese or Japanese keyboard as ordinary ones.
-fn narrow(text: &str) -> String {
+/// The wide letters and signs of a Chinese or Japanese keyboard as ordinary ones, and the digits and signs of an Arabic or
+/// Persian one.
+pub(crate) fn narrow(text: &str) -> String {
     let one = |c: char| match c {
         '\u{ff01}'..='\u{ff5e}' => char::from_u32(c as u32 - 0xfee0).unwrap_or(c),
         '\u{3000}' => ' ',
+        '\u{660}'..='\u{669}' | '\u{6f0}'..='\u{6f9}' => (b'0' + (c as u32 & 15) as u8) as char,
+        '\u{66b}' => '.',
+        '،' => ',',
+        '؛' => ';',
         c => c,
     };
     text.chars().map(one).collect()
@@ -752,6 +757,14 @@ mod tests {
             ("fr", "Passer à mon bureau demain à 15h", "Passer à mon bureau", 1, Some(900)),
             ("fr", "Dentiste le mar à 15h", "Dentiste", 5, Some(900)),
             ("fr", "Dentist on mon", "Dentist", 4, None),
+            ("fr", "Sport après demain 18h", "Sport", 2, Some(1080)),
+            ("fr", "Dîner ce soir 8h", "Dîner", 0, Some(1200)),
+            ("fr", "Dîner ce soir à 8", "Dîner", 0, Some(1200)),
+            ("fr", "Dîner 8h du soir", "Dîner", 0, Some(1200)),
+            ("fr", "Dentiste demain matin 9h", "Dentiste", 1, Some(540)),
+            ("fr", "Dîner ce soir 6 personnes", "Dîner ce soir 6 personnes", 0, None),
+            ("fr", "Aller à la mer", "Aller à la mer", 0, None),
+            ("fr", "Dentiste mer 15h", "Dentiste", 6, Some(900)),
             ("es", "Dentista mañana a las 15:30", "Dentista", 1, Some(930)),
             ("es", "Dentista pasado mañana a las 9", "Dentista", 2, Some(540)),
             ("es", "Comer el sábado 14:00", "Comer", 2, Some(840)),
@@ -800,6 +813,27 @@ mod tests {
             ("tr", "Saat 3 tane al", "Saat 3 tane al", 0, None),
             ("tr", "Bu kitabı oku", "Bu kitabı oku", 0, None),
             ("tr", "Annemi ara öbür gün", "Annemi ara", 2, None),
+            ("ar", "طبيب الأسنان غدًا الساعة 3 مساءً", "طبيب الأسنان", 1, Some(900)),
+            ("ar", "طبيب الأسنان بعد غد 15:30", "طبيب الأسنان", 2, Some(930)),
+            ("ar", "غداء يوم السبت الساعة ١٣:٠٠", "غداء", 2, Some(780)),
+            ("ar", "اجتماع غدا، 10 صباحا", "اجتماع", 1, Some(600)),
+            ("ar", "اجتماع الساعة 9 ونصف", "اجتماع", 0, Some(570)),
+            ("ar", "غداء غدًا ظهرًا", "غداء", 1, Some(720)),
+            ("ar", "صلاة 1 ظهرا", "صلاة", 0, Some(780)),
+            ("ar", "اتصل بالأم في الاحد", "اتصل بالأم", 3, None),
+            ("ar", "طبيب 5 يناير", "طبيب", 12, None),
+            ("ar", "طبيب ٥ كانون الثاني الساعة ٣ م", "طبيب", 12, Some(900)),
+            ("ar", "شراء 3 تفاحات", "شراء 3 تفاحات", 0, None),
+            ("ar", "الساعة 3 وربع", "الساعة 3 وربع", 0, None),
+            ("fa", "دندان‌پزشک فردا ساعت ۱۵:۳۰", "دندان‌پزشک", 1, Some(930)),
+            ("fa", "ناهار شنبه ساعت 1 بعد از ظهر", "ناهار", 2, Some(780)),
+            ("fa", "جلسه پس‌فردا 9 صبح", "جلسه", 2, Some(540)),
+            ("fa", "جلسه فردا ساعت 5", "جلسه", 1, Some(1020)),
+            ("fa", "جلسه ساعت 5 و نیم", "جلسه", 0, Some(1050)),
+            ("fa", "ناهار فردا ظهر", "ناهار", 1, Some(720)),
+            ("fa", "تماس در سه شنبه", "تماس", 5, None),
+            ("fa", "دندان‌پزشک ۵ ژانویه", "دندان‌پزشک", 12, None),
+            ("fa", "خرید ۳ سیب", "خرید ۳ سیب", 0, None),
             ("vi", "Nha sĩ ngày mai lúc 15h30", "Nha sĩ", 1, Some(930)),
             ("vi", "Ăn trưa thứ bảy 12 giờ", "Ăn trưa", 2, Some(720)),
             ("vi", "Phim tối nay lúc 8:30", "Phim", 0, Some(1230)),
@@ -1200,6 +1234,8 @@ mod tests {
         assert_eq!(duration("1h, 30m"), Some(5400));
         assert_eq!(timer("timer 1.5h"), Some(5400));
         assert_eq!(timer("timer 1:30"), Some(90));
+        assert_eq!(timer("مؤقت لمدة 10 دقائق"), Some(600));
+        assert_eq!(timer("تایمر ۱۰"), Some(600));
     }
 
     #[test]
@@ -1213,6 +1249,7 @@ mod tests {
             ("1,5 ч", 5400),
             ("90 сек", 90),
             ("1 минута 30 секунд", 90),
+            ("1 минуту 1 секунду", 61),
             ("1h30", 5400),
             ("90s", 90),
             ("1:30", 90),
@@ -1255,12 +1292,17 @@ mod tests {
         for (s, v) in [
             ("timer .5h", 1800),
             ("Timer 10 Minuten", 600),
+            ("таймер 1 минуту", 60),
+            ("minuteur 10 mn", 600),
             ("minuteur 1h 30min", 5400),
             ("计时10分钟", 600),
             ("10分タイマー", 600),
             ("タイマー １時間３０分", 5400),
             ("타이머 25", 1500),
             ("zamanlayıcı 90 sn", 90),
+            ("مؤقت 1 س 30 د", 5400),
+            ("مؤقت ٩٠ ثانية", 90),
+            ("تایمر ۱ ساعت ۳۰ دقیقه", 5400),
             ("sayac 10", 600),
             ("hẹn giờ 5 phút", 300),
             ("timer 1:30:00", 5400),

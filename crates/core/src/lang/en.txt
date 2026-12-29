@@ -15,6 +15,7 @@
 @add_months = jan | feb | mar | apr | | jun | jul | aug | sep, sept | oct | nov | dec
 @add_ordinals = st, nd, rd, th
 @add_of = of
+@add_articles = the
 @add_joiners = at, on, @
 @add_at = at, @
 @add_am = am, a.m., in the morning, in the morning at, morning at, this morning at

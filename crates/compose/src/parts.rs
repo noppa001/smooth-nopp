@@ -97,9 +97,9 @@ impl Frame {
         f.color(gfx, col)?;
         Ok(f)
     }
-    /// From now on it grows and moves with what is in it, `pad` away from that on every side. It may get `room`
-    /// larger than its area.
-    pub fn magnified(mut self, lens: &Lens, by: Growth, pad: f32, room: f32) -> Result<Frame> {
+    /// From now on it grows and moves with what is in it, `pad` away from that on every side. It may get as much
+    /// larger than its area as that is deep. `upright`: the bar runs down.
+    pub fn magnified(mut self, lens: &Lens, by: Growth, pad: f32, upright: bool) -> Result<Frame> {
         let c = self.visual.Compositor()?;
         let base = c.CreatePropertySet()?;
         for n in BASE {
@@ -107,11 +107,12 @@ impl Frame {
         }
         base.InsertScalar(ROUND, 0.0)?;
         let area = self.visual.Size()?;
-        self.visual.SetOffset(v3(0.0, -room))?;
-        self.visual.SetSize(v2(area.X, area.Y + room * 2.0))?;
-        let (more, shift) = (by.at("(g.x + g.w / 2)"), by.shift);
+        let (side, room) = if upright { (area.X, 0.0) } else { (0.0, area.Y) };
+        self.visual.SetOffset(v3(-side, -room))?;
+        self.visual.SetSize(v2(area.X + side * 2.0, area.Y + room * 2.0))?;
+        let (more, (across, down)) = (by.at(if upright { "(g.y + g.h / 2)" } else { "(g.x + g.w / 2)" }), by.shift);
         for (name, e) in [
-            (h!("Offset"), format!("Vector2(g.x - (g.w - {pad} * 2) * {more} / 2, g.y + {room} + l.k * {shift} - (g.h - {pad} * 2) * {more} / 2)")),
+            (h!("Offset"), format!("Vector2(g.x + {side} + l.k * {across} - (g.w - {pad} * 2) * {more} / 2, g.y + {room} + l.k * {down} - (g.h - {pad} * 2) * {more} / 2)")),
             (h!("Size"), format!("Vector2(g.w + (g.w - {pad} * 2) * {more}, g.h + (g.h - {pad} * 2) * {more})")),
             // As round as it is meant to be when it is large, and a circle as long as it is too small for that.
             (h!("CornerRadius"), format!("Vector2(1, 1) * Min(g.q, Min(g.w + (g.w - {pad} * 2) * {more}, g.h + (g.h - {pad} * 2) * {more}) / 2)")),
@@ -180,6 +181,17 @@ impl Frame {
             None => (self.geo.cast()?, PLACE),
         };
         Ok((o, [(n[0], a.x), (n[1], a.y), (n[2], a.w), (n[3], a.h)]))
+    }
+    /// Light that spreads from a point inside the highlight, `reach` far, and keeps to its outline however that changes.
+    pub fn bloom(&self, gfx: &Gfx, at: (f32, f32), reach: f32, col: Color, time: Duration) -> Result<ContainerVisual> {
+        let c = &gfx.compositor;
+        let (off, size) = (self.visual.Offset()?, self.visual.Size()?);
+        let v = c.CreateContainerVisual()?;
+        v.SetOffset(off)?;
+        v.SetSize(size)?;
+        v.SetClip(&c.CreateGeometricClipWithGeometry(&self.geo)?)?;
+        crate::play::spread(gfx, &v, (at.0 - off.X, at.1 - off.Y), reach, col, time)?;
+        Ok(v)
     }
     /// Draw in by `by` under a finger, and out again with 0.
     pub fn squeeze(&self, by: f32, on: Option<Spring>) -> Result<()> {
@@ -269,21 +281,24 @@ impl Marquee {
     pub fn stop(&self) -> Result<()> {
         self.text.brush().StopAnimation(h!("Offset.X"))
     }
-    pub fn new(gfx: &Rc<Gfx>, r: Rect, scale: f32, text: &str, style: TextStyle) -> Result<Marquee> {
+    /// `rtl`: the text is read from right to left, so it begins there and passes the other way.
+    pub fn new(gfx: &Rc<Gfx>, r: Rect, scale: f32, text: &str, style: TextStyle, rtl: bool) -> Result<Marquee> {
         let c = &gfx.compositor;
-        // The edge on the left lies before the text, so its first letter is whole at rest.
+        // The edge where it begins lies before the text, so its first letter is whole at rest.
         const SOFT: f32 = 8.0;
-        let r = rect(r.x - SOFT * scale, r.y, r.w + SOFT * scale, r.h);
+        let r = rect(if rtl { r.x } else { r.x - SOFT * scale }, r.y, r.w + SOFT * scale, r.h);
         let one = gfx.shared.measure(text, style.size, style.weight, None).0.ceil() + 36.0;
         let (w, h) = (r.w / scale, r.h / scale);
         let line = gfx.layer()?;
         line.paint(one + w, h, scale, |p| {
+            p.mirror(rtl);
             p.text(text, rect(SOFT, 0.0, one, h), style);
             p.text(text, rect(SOFT + one, 0.0, one, h), style);
         })?;
         let mask = gfx.layer()?;
         mask.paint(w, h, scale, |p| {
             let white = Color::WHITE;
+            p.mirror(rtl);
             p.fill_gradient(p.area(), 0.0, &[(0.0, white.alpha(0.0)), (SOFT / w, white), (0.9, white), (1.0, white.alpha(0.0))], true)
         })?;
         let b = c.CreateMaskBrush()?;
@@ -297,9 +312,11 @@ impl Marquee {
         let a = c.CreateScalarKeyFrameAnimation()?;
         let linear = c.CreateLinearEasingFunction()?;
         let (rest, go) = (3.0, one / 32.0);
-        a.InsertKeyFrame(0.0, 0.0)?;
-        a.InsertKeyFrame(rest / (rest + go), 0.0)?;
-        a.InsertKeyFrameWithEasingFunction(1.0, -(one * scale).round(), &linear)?;
+        let away = -(one * scale).round();
+        let (from, to) = if rtl { (away, 0.0) } else { (0.0, away) };
+        a.InsertKeyFrame(0.0, from)?;
+        a.InsertKeyFrame(rest / (rest + go), from)?;
+        a.InsertKeyFrameWithEasingFunction(1.0, to, &linear)?;
         a.SetDuration(span(Duration::from_secs_f32(rest + go)))?;
         a.SetIterationBehavior(AnimationIterationBehavior::Forever)?;
         line.brush().StartAnimation(h!("Offset.X"), &a)?;
@@ -323,12 +340,16 @@ impl Verse {
         visual.SetClip(&c.CreateInsetClip()?)?;
         Ok(Verse { visual, line: None, gone: None })
     }
-    /// `on` and `time` are the way it moves and fades; without a spring the text is simply replaced.
-    pub fn show(&mut self, gfx: &Rc<Gfx>, scale: f32, text: &str, style: TextStyle, on: Option<Spring>, time: Duration) -> Result<()> {
+    /// `on` and `time` are the way it moves and fades; without a spring the text is simply replaced. `rtl`: as `Painter::mirror`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn show(&mut self, gfx: &Rc<Gfx>, scale: f32, text: &str, style: TextStyle, rtl: bool, on: Option<Spring>, time: Duration) -> Result<()> {
         let size = self.visual.Size()?;
         let kids = self.visual.Children()?;
         let new = gfx.layer()?;
-        new.paint(size.X / scale, size.Y / scale, scale, |p| p.text(text, p.area(), style))?;
+        new.paint(size.X / scale, size.Y / scale, scale, |p| {
+            p.mirror(rtl);
+            p.text(text, p.area(), style)
+        })?;
         if let Some(old) = self.gone.take() {
             kids.Remove(&old.visual)?;
         }
@@ -419,8 +440,8 @@ pub struct Growth {
     pub more: f32,
     /// How far from the pointer that begins.
     pub reach: f32,
-    /// How far down they go meanwhile.
-    pub shift: f32,
+    /// How far they go meanwhile, across and down.
+    pub shift: (f32, f32),
 }
 /// Growth falls off from a round top, so that nothing jerks when the pointer passes a middle, and fades out
 /// slowly. This part of the reach is round.
@@ -452,15 +473,16 @@ impl Lens {
         Ok(Lens { props })
     }
     /// Let a visual grow around its centre point. Where it is counts in the coordinates of the lens.
-    pub fn attach(&self, v: &Visual, by: Growth) -> Result<()> {
-        let more = by.at("(this.Target.Offset.X + this.Target.Size.X / 2)");
+    /// `upright`: the bar runs down.
+    pub fn attach(&self, v: &Visual, by: Growth, upright: bool) -> Result<()> {
+        let more = by.at(if upright { "(this.Target.Offset.Y + this.Target.Size.Y / 2)" } else { "(this.Target.Offset.X + this.Target.Size.X / 2)" });
         let e = v.Compositor()?.CreateExpressionAnimationWithExpression(&HSTRING::from(format!("Vector3(1 + {more}, 1 + {more}, 1)")))?;
         self.bind(&e)?;
         v.StartAnimation(h!("Scale"), &e)
     }
-    /// Let a visual go down by `y` while the lens is at work.
-    pub fn shift(&self, v: &Visual, y: f32) -> Result<()> {
-        let e = v.Compositor()?.CreateExpressionAnimationWithExpression(&HSTRING::from(format!("Vector3(0, l.k * {y}, 0)")))?;
+    /// Let a visual go that far while the lens is at work.
+    pub fn shift(&self, v: &Visual, (x, y): (f32, f32)) -> Result<()> {
+        let e = v.Compositor()?.CreateExpressionAnimationWithExpression(&HSTRING::from(format!("Vector3(l.k * {x}, l.k * {y}, 0)")))?;
         self.bind(&e)?;
         v.StartAnimation(h!("Offset"), &e)
     }

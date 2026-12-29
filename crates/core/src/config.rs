@@ -1,4 +1,5 @@
 //! Settings. One TOML file; anything missing or wrong falls back to its default.
+use crate::agents::Maker;
 use crate::color::Color;
 use crate::feeds::Town;
 use crate::stash::Stash;
@@ -17,7 +18,10 @@ macro_rules! choice {
     };
 }
 
-choice!(Edge { Bottom, Top });
+choice!(
+    /// Where on the screen the bar is. At the left and the right it stands upright.
+    Edge { Bottom, Top, Left, Right }
+);
 choice!(
     /// Which open apps the bar of a screen shows, when there is one on every screen. `MainAndOwn`: all of them on the
     /// main one, elsewhere those with a window there. `Own`: on each those with a window there; pins stay on the main one.
@@ -76,20 +80,21 @@ choice!(
     Count { Left, Used }
 );
 choice!(
-    /// How much of the AI limits the bar shows: only rings, one inside the other, words, or each account on its own.
-    Detail { Rings, Numbers, Names, Accounts }
+    /// How much of the AI limits the bar shows: only rings, one inside the other or side by side, or also numbers, with symbols or
+    /// names, or each account as it is put together below.
+    Detail { Rings, Apart, Numbers, Marks, Names, Accounts }
 );
 choice!(
     /// How each account's ring is drawn on the bar.
     Ring { Single, Dual, Off }
 );
 choice!(
-    /// Which news of the agents in T3 Code the pill tells: none, only when one cannot go on alone, or also when one is done.
+    /// Which news of the agents in a program the pill tells: none, only when one cannot go on alone, or also when one is done.
     Agents { Off, Needed, All }
 );
 choice!(
     /// Where an AI account is shown.
-    Seat { Bar, Panel, Hidden }
+    Showing { Bar, Panel, Hidden }
 );
 choice!(
     /// What the disk island tells: the space that is left, how busy the drive is, or a light for each drive.
@@ -229,6 +234,18 @@ choice!(
 );
 choice!(MotionSpeed { Normal, Relaxed, Snappy });
 choice!(Clock { Auto, H24, H12 });
+choice!(
+    /// The day a week begins with. `Auto`: the one Windows has for the region.
+    Week { Auto, Monday, Saturday, Sunday }
+);
+choice!(
+    /// The calendars a day can be shown in. `Off` is only for the second one.
+    Calendar { Off, Gregorian, Persian, Islamic, Hebrew, Chinese, Vietnamese, Korean }
+);
+impl Calendar {
+    /// Those whose months can be the ones on show.
+    pub const MAIN: [Self; 4] = [Self::Gregorian, Self::Persian, Self::Islamic, Self::Hebrew];
+}
 choice!(Units { Celsius, Fahrenheit });
 choice!(
     /// Size of the top notification island. `Auto` follows the app's general size.
@@ -525,7 +542,11 @@ pub struct General {
     /// Win+S opens our search, not that of Windows.
     pub search_key: bool,
     pub clock: Clock,
-    pub week_starts_monday: bool,
+    pub week: Week,
+    /// What months, days and years are counted by.
+    pub calendar: Calendar,
+    /// Another one, whose days stand below those of the month.
+    pub second_calendar: Calendar,
     pub welcomed: bool,
     /// Ask GitHub for new versions.
     pub updates: bool,
@@ -625,6 +646,8 @@ pub struct Bar {
     pub edge_glow: bool,
     /// A thin line stays at the edge while the bar is hidden.
     pub line: bool,
+    /// It comes out while a program wants the user.
+    pub on_alert: bool,
     /// Only while the bar never hides.
     pub reserve_space: bool,
     /// How far the bar is from the edge of the screen, in units of the interface.
@@ -705,6 +728,9 @@ pub struct Bar {
     pub tray_pins: Vec<String>,
     /// The others the way somebody has put them. New ones come last.
     pub tray_order: Vec<String>,
+    /// Apps that are brought back by their icon in the notification area while they have no window. Starting them again would
+    /// give a second one.
+    pub by_tray: Vec<String>,
     /// Those that nobody wants to see.
     pub tray_hidden: Vec<String>,
     /// An arrow next to the pinned ones opens the others, instead of the quick settings.
@@ -969,6 +995,11 @@ impl Bar {
     pub const GROWTH_MIN: f32 = 1.1;
     pub const GROWTH_MAX: f32 = 1.8;
     pub const RECENT_MAX: u8 = 5;
+
+    /// Whether panels open beside the bar and leave the islands where they are.
+    pub fn floats(&self) -> bool {
+        self.floating_panels || self.edge.upright()
+    }
 }
 
 /// What the island with the clock shows.
@@ -1051,6 +1082,8 @@ pub struct QuickCfg {
     pub all_screens: bool,
     /// Play the sound of Windows when the volume slider is let go.
     pub chime: bool,
+    /// What can be pulled out, while there is something.
+    pub drives: bool,
 }
 
 impl QuickCfg {
@@ -1088,7 +1121,7 @@ pub struct Home {
     pub in_quick: bool,
     /// Prefer Spotify when several media apps expose Windows SMTC sessions.
     pub prefer_spotify: bool,
-    /// Opens from the date and the time too when they are clicked, not only from the pill.
+    /// A click on the clock opens the calendar, and otherwise all of Home.
     pub in_place: bool,
     pub focus_minutes: i64,
     /// The break that starts by itself afterwards; 0 for none.
@@ -1163,12 +1196,18 @@ pub struct Alerts {
     /// Also over a video or a game.
     pub over_full: bool,
     pub seconds: u32,
+    /// Those of T3 Code.
     pub agents: Agents,
+    /// The sessions of GitHub Copilot, and those of OpenCode.
+    pub copilot: Agents,
+    pub opencode: Agents,
     /// Screenshots wait in the pill for a moment, to be dragged somewhere.
     pub shots: bool,
     /// So do files that were downloaded.
     pub downloads: bool,
     pub muted: Vec<String>,
+    /// Apps whose flashing means nothing. Their notifications still count.
+    pub no_flash: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -1242,9 +1281,16 @@ pub struct Ai {
     pub codex: bool,
     /// Read limits from the Antigravity CLI (`agy`).
     pub antigravity: bool,
+    /// Ask Claude Code itself, which starts it for a moment. The same for Codex.
+    pub ask_claude: bool,
+    pub ask_codex: bool,
+    /// Read what Orca writes down.
+    pub orca: bool,
     /// Files and https addresses with numbers of one's own.
     pub sources: Vec<String>,
     pub number: Number,
+    /// The session and the week next to each other, whatever `number` says.
+    pub both: bool,
     pub count: Count,
     pub detail: Detail,
     /// Per-account rings on the bar: one limit, week (outer) + session (inner), or none.
@@ -1255,9 +1301,11 @@ pub struct Ai {
     pub names: bool,
     /// Show percentage numbers on the bar.
     pub numbers: bool,
+    /// In the panel one card for each service, with its accounts in short lines.
+    pub grouped: bool,
     pub warn: bool,
     /// By account. For the others see `usage::seats`.
-    pub accounts: BTreeMap<String, Seat>,
+    pub accounts: BTreeMap<String, Showing>,
 }
 
 impl General {
@@ -1281,7 +1329,9 @@ impl Default for General {
             clips_key: true,
             search_key: true,
             clock: Clock::Auto,
-            week_starts_monday: true,
+            week: Week::Auto,
+            calendar: Calendar::Gregorian,
+            second_calendar: Calendar::Off,
             welcomed: false,
             updates: true,
             renewed: true,
@@ -1360,6 +1410,7 @@ impl Default for Bar {
             maximized_shade: 0.0,
             edge_glow: true,
             line: false,
+            on_alert: false,
             reserve_space: true,
             distance: 8.0,
             backing: Backing::Off,
@@ -1407,6 +1458,7 @@ impl Default for Bar {
             start_pins: None,
             tray_pins: vec![],
             tray_order: vec![],
+            by_tray: vec![],
             tray_hidden: vec![],
             tray_arrow: false,
         }
@@ -1415,7 +1467,13 @@ impl Default for Bar {
 impl Default for QuickCfg {
     fn default() -> Self {
         use Tile::*;
-        Self { tiles: vec![Network, Bluetooth, Sound, Power, Quiet, Focus, Theme, Screenshot, ColourPicker, NightLight, Cast, Accessibility], percent: false, all_screens: false, chime: false }
+        Self {
+            tiles: vec![Network, Bluetooth, Sound, Power, Quiet, Focus, Theme, Screenshot, ColourPicker, NightLight, Cast, Accessibility],
+            percent: false,
+            all_screens: false,
+            chime: false,
+            drives: true,
+        }
     }
 }
 impl Default for Status {
@@ -1475,6 +1533,18 @@ impl Default for SearchCfg {
         }
     }
 }
+impl Alerts {
+    pub fn of(&self, by: Maker) -> Agents {
+        match by {
+            Maker::T3 => self.agents,
+            Maker::Copilot => self.copilot,
+            Maker::OpenCode => self.opencode,
+        }
+    }
+    pub fn any_agents(&self) -> bool {
+        Maker::ALL.iter().any(|m| self.of(*m) != Agents::Off)
+    }
+}
 impl Default for Alerts {
     fn default() -> Self {
         Self {
@@ -1494,9 +1564,12 @@ impl Default for Alerts {
             over_full: false,
             seconds: 6,
             agents: Agents::All,
+            copilot: Agents::Off,
+            opencode: Agents::Off,
             shots: true,
             downloads: false,
             muted: vec![],
+            no_flash: vec![],
         }
     }
 }
@@ -1524,14 +1597,19 @@ impl Default for Ai {
             claude: true,
             codex: true,
             antigravity: false,
+            ask_claude: false,
+            ask_codex: false,
+            orca: false,
             sources: vec![],
             number: Number::Fullest,
+            both: false,
             count: Count::Left,
             detail: Detail::Accounts,
             rings: Ring::Single,
             logos: true,
             names: false,
             numbers: true,
+            grouped: false,
             warn: true,
             accounts: BTreeMap::new(),
         }
@@ -1628,6 +1706,10 @@ impl Config {
         }
         c.pill.lyrics |= !new("pill", "lyrics") && old("home", "lyrics").and_then(|v| v.as_bool()) == Some(true);
         c.pill.progress |= !new("pill", "progress") && old("home", "beside").and_then(|v| v.as_str()) == Some("playback");
+        // Up to 0.6 a week began on Monday or on Sunday, whatever Windows said.
+        if let Some(monday) = t.get("general").filter(|g| g.get("week").is_none()).and_then(|g| g.get("week_starts_monday")?.as_bool()) {
+            c.general.week = if monday { Week::Monday } else { Week::Sunday };
+        }
         c.repair();
         c
     }
@@ -1643,6 +1725,9 @@ impl Config {
         // A language this version does not have, from a newer one or a typo, follows the system.
         if crate::i18n::find(&self.general.language).is_none() {
             self.general.language = crate::i18n::AUTO.into();
+        }
+        if !Calendar::MAIN.contains(&self.general.calendar) {
+            self.general.calendar = Calendar::Gregorian;
         }
         let size = &mut self.general.size;
         *size = if size.is_finite() { size.clamp(General::SIZE_MIN, General::SIZE_MAX).round() } else { 95.0 };
@@ -1862,6 +1947,18 @@ mod tests {
         assert_eq!(Config::changed(&toml::to_string_pretty(&c).unwrap()), Some(c));
     }
 
+    #[test]
+    fn a_week_begins_as_before() {
+        let week = |t: &str| Config::parse(t).general.week;
+        assert_eq!([week(""), week("[general]\nweek_starts_monday = true"), week("[general]\nweek_starts_monday = false")], [Week::Auto, Week::Monday, Week::Sunday]);
+        assert_eq!(week("[general]\nweek_starts_monday = true\nweek = \"saturday\""), Week::Saturday, "what was chosen since counts");
+    }
+    #[test]
+    fn not_every_calendar_can_be_the_main_one() {
+        let of = |main: &str| Config::parse(&format!("[general]\ncalendar = \"{main}\"\nsecond_calendar = \"chinese\"")).general;
+        let read = ["persian", "chinese", "off", "maya"].map(|c| (of(c).calendar, of(c).second_calendar));
+        assert_eq!(read, [Calendar::Persian, Calendar::Gregorian, Calendar::Gregorian, Calendar::Gregorian].map(|c| (c, Calendar::Chinese)));
+    }
     #[test]
     fn a_file_of_another_program_holds_no_settings() {
         for t in ["", "[package]\nname = \"smooth\"", "bar = 3", "[bar"] {
@@ -2141,10 +2238,15 @@ mod tests {
         assert_eq!(c.bar.order, [Island::Tray, Island::Status, Island::Apps, Island::Pill]);
         assert_eq!(c.bar.pins, Some(vec!["a".into(), "b".into()]));
         let c = Config::parse("[ai.accounts]\nclaude = \"hidden\"\ncodex = \"somewhere\"\n");
-        assert_eq!(c.ai.accounts, BTreeMap::from([("claude".into(), Seat::Hidden)]));
+        assert_eq!(c.ai.accounts, BTreeMap::from([("claude".into(), Showing::Hidden)]));
         // Nothing in it makes sense, or it is only whole with all its parts.
         assert_eq!(Config::parse("[bar]\norder = [\"x\", 1]\n").bar.order, Bar::default().order);
         assert_eq!(Config::parse("[weather.town]\nname = \"Rome\"\nregion = \"\"\nlat = \"x\"\nlon = 1.0\n").weather.town, None);
+    }
+    #[test]
+    fn no_program_is_asked_unless_somebody_wants_it() {
+        let ai = |s: &str| Config::parse(s).ai;
+        assert!(!ai("[ai]\ncodex = false\n").ask_claude && !ai("").ask_codex && !ai("").orca && ai("[ai]\nask_codex = true\n").ask_codex);
     }
     #[test]
     fn limits_count_down_unless_told_otherwise() {

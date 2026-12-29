@@ -3,7 +3,7 @@ use crate::sqlite::Db;
 use crate::Post;
 use smooth_core::looks::{Asks, Looks};
 use smooth_core::store;
-use smooth_core::toast::{asks, face, lines, link, session, source, words, Face};
+use smooth_core::toast::{asks, face, lines, session, source, Click, Face};
 use std::collections::{BTreeMap, HashSet};
 use std::ffi::CStr;
 use std::fs::File;
@@ -12,6 +12,8 @@ use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
 use std::sync::Mutex;
 use std::time::{Duration, Instant, SystemTime};
 use windows::core::*;
+use windows::Win32::System::Com::{CoAllowSetForegroundWindow, CoCreateInstance, CLSCTX_LOCAL_SERVER};
+use windows::Win32::UI::Notifications::INotificationActivationCallback;
 use windows::UI::Notifications::Management::*;
 use windows::UI::Notifications::*;
 
@@ -25,10 +27,7 @@ pub struct Note {
     /// Seconds since 1970, UTC.
     pub at: i64,
     pub face: Option<Face>,
-    /// Where a click leads, when the notification says so.
-    pub link: Option<String>,
-    /// What to tell the program that sent it when it is clicked, if that is known.
-    pub words: Option<String>,
+    pub click: Option<Click>,
     /// The website, when a browser passes on what one of them says.
     pub source: Option<String>,
     /// The tray icon it came with, whose program wants to know about a click.
@@ -116,13 +115,12 @@ fn notes(db: &Db, now: i64, booted: i64, known: &[Note]) -> Option<Vec<Note>> {
         out.push(Note {
             id,
             app: known.iter().find(|n| n.aumid == sender).map_or_else(|| crate::apps::sender_name(&sender), |n| n.app.clone()),
-            link: link(&xml).or_else(|| session(&sender, &group)),
+            click: session(&sender, &group).map(Click::Open).or_else(|| smooth_core::toast::click(&xml, &tag)),
             aumid: sender,
             title,
             body: lines.join("\n"),
             at: at.parse::<i64>().unwrap_or(0) / SECOND - EPOCH,
             face: face(&xml),
-            words: words(&xml, &tag),
             source: source(&xml, &values),
             asks: asks(&xml),
             tray: None,
@@ -152,13 +150,22 @@ fn ask(n: &UserNotification) -> Result<Note> {
         body: lines.join("\n"),
         at: n.CreationTime()?.UniversalTime / SECOND - EPOCH,
         face: None,
-        link: None,
-        words: None,
+        click: None,
         source: None,
         // There is no telling, so Windows had better show it.
         asks: true,
         tray: None,
     })
+}
+
+fn tell(class: &GUID, aumid: &str, words: &str) -> Result<()> {
+    unsafe {
+        let who: INotificationActivationCallback = CoCreateInstance(class, None, CLSCTX_LOCAL_SERVER)?;
+        // It may come to the front.
+        let _ = CoAllowSetForegroundWindow(&who, None);
+        crate::wins::let_forward();
+        who.Activate(&HSTRING::from(aumid), &HSTRING::from(words), &[])
+    }
 }
 
 /// Removing or clearing a notification through the listener does not always take: Windows keeps handing
@@ -308,18 +315,9 @@ pub fn prepare(aumid: &str, app: &str) -> Option<GUID> {
 /// Tell the program that sent it that it was clicked, as Windows does. It can then show what it is about, and is started
 /// first if need be. False if it cannot be told.
 pub fn click(aumid: &str, app: &str, words: &str) -> bool {
-    use windows::Win32::System::Com::{CoAllowSetForegroundWindow, CoCreateInstance, CLSCTX_LOCAL_SERVER};
-    use windows::Win32::UI::Notifications::INotificationActivationCallback;
     let known = LISTENERS.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|l| l.0 == aumid).map(|l| l.1);
     let Some(class) = known.unwrap_or_else(|| prepare(aumid, app)) else { return false };
-    let told = || unsafe {
-        let l: INotificationActivationCallback = CoCreateInstance(&class, None, CLSCTX_LOCAL_SERVER)?;
-        // It may only come to the front if we let it.
-        let _ = CoAllowSetForegroundWindow(&l, None);
-        crate::wins::let_forward();
-        l.Activate(&HSTRING::from(aumid), &HSTRING::from(words), &[])
-    };
-    told().is_ok()
+    tell(&class, aumid, words).is_ok()
 }
 
 #[link(name = "winmm")]
@@ -383,7 +381,42 @@ pub fn open_sound_settings() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use windows::Win32::System::Com::*;
+    use windows::Win32::UI::Notifications::*;
 
+    /// Stands for a program that listens to clicks.
+    #[implement(INotificationActivationCallback)]
+    struct Ear(std::sync::mpsc::Sender<(String, String)>);
+    impl INotificationActivationCallback_Impl for Ear_Impl {
+        fn Activate(&self, app: &PCWSTR, words: &PCWSTR, _: *const NOTIFICATION_USER_INPUT_DATA, _: u32) -> Result<()> {
+            let _ = unsafe { self.0.send((app.to_string()?, words.to_string()?)) };
+            Ok(())
+        }
+    }
+    #[implement(IClassFactory)]
+    struct Door(INotificationActivationCallback);
+    impl IClassFactory_Impl for Door_Impl {
+        fn CreateInstance(&self, _: Ref<IUnknown>, iid: *const GUID, out: *mut *mut std::ffi::c_void) -> Result<()> {
+            unsafe { self.0.query(iid, out).ok() }
+        }
+        fn LockServer(&self, _: BOOL) -> Result<()> {
+            Ok(())
+        }
+    }
+    #[test]
+    fn the_program_hears_of_a_click() {
+        let class = GUID::from_u128(0x3f0c1a52_7d6e_4b1c_9a57_52c1d90e6b11 ^ std::process::id() as u128);
+        let (tx, rx) = channel();
+        unsafe {
+            let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+            assert!(tell(&class, "Some.App", "a").is_err(), "nobody listens yet");
+            let door: IClassFactory = Door(Ear(tx).into()).into();
+            let open = CoRegisterClassObject(&class, &door, CLSCTX_LOCAL_SERVER, REGCLS_MULTIPLEUSE).unwrap();
+            tell(&class, "Some.App", "action=open&chat=7").unwrap();
+            CoRevokeClassObject(open).unwrap();
+        }
+        assert_eq!(rx.try_recv().unwrap(), ("Some.App".to_string(), "action=open&chat=7".to_string()));
+    }
     #[test]
     fn only_current_toasts_are_read() {
         let db = Db::open(std::path::Path::new(":memory:")).unwrap();
@@ -398,24 +431,11 @@ mod tests {
         ] {
             db.rows(sql, 0).unwrap();
         }
-        let known = Note {
-            id: 9,
-            app: "Some app".into(),
-            aumid: "Some.App".into(),
-            title: String::new(),
-            body: String::new(),
-            at: 0,
-            face: None,
-            link: None,
-            words: None,
-            source: None,
-            tray: None,
-            asks: false,
-        };
+        let known = Note { id: 9, app: "Some app".into(), aumid: "Some.App".into(), title: String::new(), body: String::new(), at: 0, face: None, click: None, source: None, tray: None, asks: false };
         let all = notes(&db, 1000, 500 * SECOND, std::slice::from_ref(&known)).unwrap();
         assert_eq!(all.iter().map(|n| n.id).collect::<Vec<_>>(), [1, 3, 4, 8], "2 has run out, 5 is no toast, 6 and 7 are from before the restart");
-        assert_eq!(all[0], Note { id: 1, title: "Hi".into(), body: "there".into(), at: 900, words: Some("type=click&tag=abc".into()), ..known });
-        assert_eq!(all[1].words.as_deref(), Some(""), "without a tag");
+        assert_eq!(all[0], Note { id: 1, title: "Hi".into(), body: "there".into(), at: 900, click: Some(Click::Tell("type=click&tag=abc".into())), ..known });
+        assert_eq!(all[1].click, Some(Click::Tell(String::new())), "without a tag");
         for sql in [
             c"CREATE TEMP TABLE NotificationData (NotificationId, Key, Value)",
             c"INSERT INTO NotificationData VALUES (1, 'who', 'Jan'), (3, 'who', 'Ola')",
