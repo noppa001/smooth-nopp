@@ -377,7 +377,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
                 }
                 DragFinish(drop);
                 if !files.is_empty() {
-                    push(Ev::Drop(me, crate::drop::Load::Files, (pt.x, pt.y), files, None));
+                    push(Ev::Drop(me, crate::drop::Load::Files, (pt.x, pt.y), files, vec![], None));
                 }
             }
             WM_SETTINGCHANGE => {
