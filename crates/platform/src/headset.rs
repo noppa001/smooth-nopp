@@ -21,8 +21,9 @@ pub struct End {
 fn devices() -> Result<IMMDeviceEnumerator> {
     unsafe { CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL) }
 }
+/// The device that an output or a microphone is a part of.
+pub(crate) const OF: PROPERTYKEY = PROPERTYKEY { fmtid: DEVPKEY_Device_ContainerId.fmtid, pid: DEVPKEY_Device_ContainerId.pid };
 fn end(d: &IMMDevice) -> Result<End> {
-    const OF: PROPERTYKEY = PROPERTYKEY { fmtid: DEVPKEY_Device_ContainerId.fmtid, pid: DEVPKEY_Device_ContainerId.pid };
     unsafe {
         let of = PropVariantToGUID(&d.OpenPropertyStore(STGM_READ)?.GetValue(&OF)?)?;
         let t: IDeviceTopology = d.Activate(CLSCTX_ALL, None)?;

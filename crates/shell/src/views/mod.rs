@@ -62,8 +62,6 @@ pub mod topic {
     pub const LIGHTS: Topics = 1 << 32;
     /// The graphics card coming to the processor island, or leaving it.
     pub const FADE: Topics = 1 << 33;
-    /// What turns while a Bluetooth device is being connected or let go.
-    pub const SPIN: Topics = 1 << 34;
     pub const ALL: Topics = Topics::MAX;
 }
 
@@ -104,7 +102,7 @@ pub fn topics(w: &What) -> topic::Topics {
     use smooth_core::config::Island as I;
     use topic::*;
     match w {
-        What::Island(I::Pill) => SPIN | PILL | MEDIA | TIMER | NOTES | ICONS | AGENDA | CLOCK | SOUND | LISTS | KEYBOARD | WEATHER,
+        What::Island(I::Pill) => PILL | MEDIA | TIMER | NOTES | ICONS | AGENDA | CLOCK | SOUND | LISTS | KEYBOARD | WEATHER,
         What::Island(I::Status) => CLOCK | SECOND | NET | SOUND | POWER | WEATHER | PRIVACY | KEYBOARD,
         What::Island(I::Tray) | What::Widget(I::Tray) => TRAY | ICONS,
         What::Island(I::ShowDesktop) => 0,
@@ -133,7 +131,7 @@ pub fn topics(w: &What) -> topic::Topics {
         What::Shot => PILL | LISTS | ICONS | VIEW,
         What::Update => UPDATE | VIEW,
         What::Switcher => VIEW | ICONS | EDIT,
-        What::Quick(Quick::Bluetooth | Quick::Vpn) => NET | VIEW | SPIN | ICONS,
+        What::Quick(Quick::Bluetooth | Quick::Vpn) => NET | VIEW | ICONS,
         What::Quick(_) => SOUND | NET | POWER | PRIVACY | TRAY | ICONS | VIEW | EDIT | TIMER | MEDIA | PERIPHERALS,
         What::Weather => WEATHER | VIEW,
         What::Calendar => AGENDA | CLOCK | LISTS | EDIT | VIEW,

@@ -54,10 +54,10 @@ fn measure_every(on_bar: bool, opened: bool, game: bool, looks: u32) -> Option<u
 /// Things that happen at a time.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tick {
+    /// Say in the pill what has waited for something else.
+    Hint,
     /// The next picture of the graphics card coming or going.
     Fade,
-    /// Turn what shows that a Bluetooth device is being connected.
-    Spin,
     Minute,
     Second,
     /// The next second on the clock of the bar.
@@ -209,6 +209,10 @@ fn replace_pictures(have: &mut HashMap<isize, Rc<Bitmap>>, new: Vec<(isize, os::
     !same
 }
 
+/// So long after news about a Bluetooth device another sound output is no news of its own.
+const DEVICE_NEWS: Duration = Duration::from_secs(8);
+/// How long the pill tells about something small.
+const HINT: Duration = Duration::from_millis(1800);
 /// About the batteries of Bluetooth devices.
 struct Devices {
     /// Whether Windows tells about those that come and go.
@@ -377,8 +381,6 @@ pub struct App {
     watching: Option<jobs::Watch>,
     /// When the graphics card was last painted on its way in or out.
     fading: Option<Instant>,
-    /// Since when things turn.
-    spun: Instant,
     /// Whether the settings had the keyboard when another panel came in front of them.
     under_focus: bool,
     used: (String, i64),
@@ -425,6 +427,9 @@ pub struct App {
     /// When the settings file was written that we know.
     config_at: Option<SystemTime>,
     devices: Devices,
+    /// What was told last about a Bluetooth device, which one it was, and when.
+    device_news: Option<(u128, net::News, Instant)>,
+    hints: crate::state::Hints,
     /// About updates, from one run to the next.
     memory: Memory,
     /// The pins the order of the apps was made for.
@@ -590,7 +595,6 @@ impl App {
             sings: false,
             watching: None,
             fading: None,
-            spun: Instant::now(),
             under_focus: false,
             used: (String::new(), util::now()),
             said: (String::new(), Instant::now()),
@@ -618,6 +622,8 @@ impl App {
             steam_watched: false,
             config_at,
             devices: Devices { watched: false, fresh: false, next: Instant::now() },
+            device_news: None,
+            hints: Default::default(),
             memory: store::load(&crate::update::memory_file()),
             pins_were: vec![],
             explorer_pins: None,
@@ -742,9 +748,7 @@ impl App {
         self.pull_list();
         self.step_keys();
         // A light that blinks changes nothing but itself, and neither does what fades.
-        // The panel with the devices has something that turns as well, and is no part of the bar.
-        let spins = self.panel().is_some_and(|w| views::topics(w) & topic::SPIN != 0);
-        let small = self.dirty != 0 && self.dirty & !(topic::LIGHTS | topic::FADE | if spins { 0 } else { topic::SPIN }) == 0;
+        let small = self.dirty != 0 && self.dirty & !(topic::LIGHTS | topic::FADE) == 0;
         if small && self.screens.iter_mut().all(|s| s.relight(&self.st, self.motion, self.dirty).is_ok()) {
             self.dirty = 0;
         }
@@ -912,19 +916,6 @@ impl App {
     /// Start and stop whatever costs something, depending on what is on show.
     fn demand(&mut self) {
         self.media_keys();
-        // Without animations it stands still, and the words next to it say enough.
-        let busy = match self.panel() {
-            Some(What::Quick(Quick::Bluetooth)) => self.st.net.asked.iter().any(|a| !a.failed) || !self.st.net.coming.is_empty(),
-            Some(What::Quick(Quick::Vpn)) => self.st.net.dialing.is_some(),
-            _ => false,
-        };
-        let told = self.visible && self.st.hint.as_ref().is_some_and(|h| h.turns && h.until > Instant::now());
-        let turns = (busy || told) && !self.motion.reduced;
-        if turns {
-            self.after(Tick::Spin, 30);
-        } else {
-            self.cancel(Tick::Spin);
-        }
         let widget = match self.shown.panel.as_ref().map(|p| &p.what) {
             Some(What::Widget(i)) => Some(*i),
             _ => None,
@@ -1127,7 +1118,9 @@ impl App {
                 let t = self.next_track.take();
                 self.track(t);
             }
+            Tick::Hint => self.next_hint(),
             Tick::Pill => {
+                self.next_hint();
                 let now = Instant::now();
                 // A card stays while it is pointed at.
                 if let (Some(t), Some((_, Slot::Note, _))) = (&mut self.st.toast, self.hover) {
@@ -1192,11 +1185,6 @@ impl App {
                     (self.st.gpu_fade, self.fading) = (None, None);
                     self.dirty |= topic::STATS;
                 }
-            }
-            Tick::Spin => {
-                // Once round in nine tenths of a second, however late this comes.
-                self.st.spin = (self.spun.elapsed().as_millis() % 900) as f32 / 900.0;
-                self.dirty |= topic::SPIN;
             }
             Tick::Paste => self.go_on_pasting(),
             Tick::Land => self.land(),
@@ -1885,16 +1873,15 @@ impl App {
                 if !mine && st.sound != s {
                     let turned = st.sound.device == s.device && (st.sound.volume, st.sound.muted) != (s.volume, s.muted);
                     smooth_platform::indicator::volume_ends(s.volume <= 0.0 || s.volume >= 1.0);
+                    // The output that has gone, if it was the one in use.
+                    let gone = st.sound.devices.iter().find(|d| d.id == st.sound.device && !s.devices.iter().any(|n| n.id == d.id)).cloned();
                     st.sound = s;
                     self.dirty |= topic::SOUND;
                     // The first news only says how things are.
                     let there = std::mem::replace(&mut self.output, self.st.sound.device.clone());
                     if let Some(d) = self.st.sound.devices.iter().find(|d| !there.is_empty() && d.id != there && d.id == self.st.sound.device) {
-                        let (glyph, name) = (if d.headphones { g::HEADPHONES } else { g::SPEAKER }, d.name.clone());
-                        // One that is being told about already says it better.
-                        if !self.st.hint.as_ref().is_some_and(|h| h.until > Instant::now() && !h.how.is_empty() && name.contains(&h.what)) {
-                            self.hint(glyph, &name, "");
-                        }
+                        let d = d.clone();
+                        self.output_told(&d, gone);
                     }
                     if turned && self.bubble.1.volume(Instant::now()) {
                         self.instead_of_bubble();
@@ -2873,27 +2860,72 @@ impl App {
     }
     /// Show for a moment that something small has changed.
     pub fn hint(&mut self, glyph: char, what: &str, how: &'static str) {
+        self.say_hint(glyph, what, how, false, true);
+    }
+    /// `turns`: it is still going on. `urgent`: the user has just pressed a key for it.
+    fn say_hint(&mut self, glyph: char, what: &str, how: &'static str, turns: bool, urgent: bool) {
         if self.st.cfg.pill.changes {
-            self.st.hush();
-            self.st.hint = Some(Hint { glyph, what: what.into(), how, turns: false, until: Instant::now() + Duration::from_millis(1800) });
+            let now = Instant::now();
+            let new = Hint { glyph, what: what.into(), how, turns, until: now };
+            self.hints.say(&mut self.st.hint, new, if turns { Duration::from_secs(15) } else { HINT }, urgent, now);
+            // Not while it waits for another one.
+            if let Some(h) = self.st.hint.take_if(|h| h.what == what) {
+                self.st.hush();
+                self.st.hint = Some(h);
+            }
             self.dirty |= topic::PILL;
         }
     }
+    /// What is to be said next, once the pill has nothing else to show for a moment.
+    fn next_hint(&mut self) {
+        let now = Instant::now();
+        let st = &mut self.st;
+        let level = [st.volume_until, st.light.map(|l| l.1), st.keyboard_until].into_iter().flatten().any(|t| t > now);
+        if !level && self.hints.next(&mut st.hint, now) {
+            self.dirty |= topic::PILL;
+        }
+    }
+    /// The sound comes from somewhere else now. `gone`: the output from before is not there any more.
+    fn output_told(&mut self, d: &audio::Device, gone: Option<audio::Device>) {
+        let news = |b: &net::Bluetooth| self.device_news.as_ref().is_some_and(|n| n.0 == b.container && n.2.elapsed() < DEVICE_NEWS);
+        // Bluetooth headphones that come bring this about, and are told about themselves. Once is enough.
+        if self.st.net.owner(d).is_some_and(|b| !b.connected || news(b)) {
+            return;
+        }
+        let glyph = if d.headphones { g::HEADPHONES } else { g::SPEAKER };
+        // That they have gone is known a little later, but told first.
+        if gone.and_then(|g| self.st.net.owner(&g).map(|b| !news(b))) == Some(true) {
+            if self.st.cfg.pill.changes {
+                let hint = Hint { glyph, what: d.name.clone(), how: "", turns: false, until: Instant::now() };
+                self.hints.wait(hint, HINT, Instant::now() + Duration::from_millis(2500));
+                self.later(Tick::Hint, 2550);
+            }
+            return;
+        }
+        self.say_hint(glyph, &d.name, "", false, false);
+    }
     /// Headphones or speakers come or go. While that lasts it stays in the pill, until there is news about them.
     fn device_told(&mut self, d: &net::Bluetooth, news: net::News) {
+        // The same twice says nothing new.
+        if self.device_news.as_ref().is_some_and(|n| (n.0, n.1) == (d.container, news) && n.2.elapsed() < DEVICE_NEWS) {
+            return;
+        }
+        self.device_news = Some((d.container, news, Instant::now()));
         let glyph = views::bar::device_glyph(d.kind);
         match news {
             net::News::Turns(connect) => {
-                self.hint(glyph, &d.name, if connect { tr("Connecting…") } else { tr("Disconnecting…") });
-                if let Some(h) = self.st.hint.as_mut().filter(|h| h.what == d.name) {
-                    (h.turns, h.until) = (true, Instant::now() + Duration::from_secs(15));
-                }
+                self.say_hint(glyph, &d.name, if connect { tr("Connecting…") } else { tr("Disconnecting…") }, true, false);
             }
-            net::News::Is(connected) => self.hint(glyph, &d.name, if connected { tr("Connected") } else { "Disconnected" }),
+            net::News::Is(connected) => {
+                self.say_hint(glyph, &d.name, if connected { tr("Connected") } else { "Disconnected" }, false, false);
+                self.hints.come();
+            }
             net::News::Nothing => {
+                self.hints.forget(&d.name);
                 if self.st.hint.take_if(|h| h.turns && h.what == d.name).is_some() {
                     self.dirty |= topic::PILL;
                 }
+                self.next_hint();
             }
         }
     }

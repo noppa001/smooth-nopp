@@ -1,10 +1,10 @@
 //! A piece of glass together with what is in it. Painting happens only here; everything that
 //! moves is handed to the compositor.
 use crate::state::{Act, Field, State, What};
-use crate::ui::{draw_sprite, sunk, Ctx, Drawn, Out, Role, Spot, Sprite, Ui};
+use crate::ui::{draw_sprite, sunk, Ctx, Drawn, Out, Role, Spot, Sprite, Ui, SPIN_R, SPIN_W};
 use crate::views::{self, topic, Still};
 use smooth_compose::glass::{fade, go, scale, zoom, Slide};
-use smooth_compose::parts::{glide, push, settle, soft_edges, Caret, Frame, Lens, Marquee, Verse, Wave};
+use smooth_compose::parts::{glide, push, settle, soft_edges, Caret, Frame, Lens, Marquee, Spinner, Verse, Wave};
 use smooth_compose::play;
 use smooth_compose::{Gfx, Glass, GlassStyle, Layer, Shape};
 use smooth_core::color::Color;
@@ -61,6 +61,33 @@ pub fn px(r: Rect, k: f32) -> Rect {
     rect(x, y, (r.right() * k).round() - x, (r.bottom() * k).round() - y)
 }
 
+/// What goes round on a page or in a list. One that stays at its place goes on as it was.
+#[derive(Default)]
+struct Spins(Vec<(Rect, Color, Spinner)>);
+impl Spins {
+    fn lay(&mut self, cx: &Cx, kids: &VisualCollection, want: &[(Rect, Color)]) -> Result<()> {
+        let k = cx.scale;
+        let want: Vec<_> = want.iter().map(|(r, c)| (px(*r, k), *c)).collect();
+        let mut old = std::mem::take(&mut self.0);
+        for (r, c) in want {
+            let s = match old.iter().position(|o| (o.0, o.1) == (r, c)) {
+                Some(i) => old.swap_remove(i).2,
+                None => {
+                    let s = Spinner::new(cx.gfx, r, SPIN_R * k, SPIN_W * k, c, !cx.motion.reduced)?;
+                    kids.InsertAtTop(&s.visual)?;
+                    s
+                }
+            };
+            self.0.push((r, c, s));
+        }
+        for (.., s) in old {
+            // It may have gone with its page already.
+            let _ = kids.Remove(&s.visual);
+        }
+        Ok(())
+    }
+}
+
 /// One of the clickable places of a page.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Place {
@@ -111,6 +138,7 @@ struct Body {
     ring: Option<Frame>,
     focus: Option<Frame>,
     caret: Option<Caret>,
+    spins: Spins,
     /// The mark that shows how far down the list is.
     thumb: SpriteVisual,
     /// The pointer is at it, so it stays in sight and can be dragged.
@@ -164,6 +192,7 @@ impl Body {
             ring: None,
             focus: None,
             caret: None,
+            spins: Spins::default(),
             thumb,
             held: false,
             area,
@@ -252,6 +281,7 @@ impl Body {
                 }
             }
         }
+        self.spins.lay(cx, &kids, &self.out.spins)?;
         match (self.out.caret, &self.caret) {
             (Some(r), Some(c)) => c.place(px(r, k))?,
             (Some(r), None) => {
@@ -593,6 +623,7 @@ pub struct Page {
     focus: Option<Frame>,
     caret: Option<Caret>,
     wave: Option<(Rect, Color, Wave)>,
+    spins: Spins,
     marquee: Option<(Rect, String, Marquee)>,
     verse: Option<(Rect, String, Verse)>,
     sprites: HashMap<String, Live>,
@@ -647,6 +678,7 @@ impl Page {
             focus: None,
             caret: None,
             wave: None,
+            spins: Spins::default(),
             marquee: None,
             verse: None,
             sprites: HashMap::new(),
@@ -925,6 +957,7 @@ impl Page {
                 }
             }
         }
+        self.spins.lay(cx, &kids, &self.out.spins)?;
         match self.out.wave {
             Some((r, c)) => {
                 let r = px(r, k);

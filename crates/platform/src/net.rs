@@ -102,6 +102,12 @@ impl Net {
             None => self.coming.contains(&d.container).then_some(true),
         }
     }
+    /// The headphones or speakers an output is a part of, by its number, or by its name, which has theirs in it: `Headphones (WH-900)`.
+    /// Only while they are watched, and so are told about themselves.
+    pub fn owner(&self, output: &crate::audio::Device) -> Option<&Bluetooth> {
+        let own = |d: &&Bluetooth| if output.of != 0 { d.container == output.of } else { !d.name.is_empty() && output.name.contains(&d.name) };
+        self.devices.iter().filter(|d| self.live && d.audio).find(own)
+    }
     /// What there is to tell about headphones and speakers since then.
     pub fn news<'a>(&'a self, was: &Net) -> Option<(&'a Bluetooth, News)> {
         self.devices.iter().filter(|d| self.live && d.audio && d.container != 0).find_map(|d| {
@@ -989,6 +995,10 @@ mod tests {
         let was = n.clone();
         n.ask(1, false);
         assert_eq!(n.news(&was).map(|x| x.1), Some(News::Turns(false)));
+        // Its output is told about together with it.
+        let output = |of, name: &str| crate::audio::Device { id: String::new(), name: name.into(), headphones: true, of };
+        assert!(n.owner(&output(1, "Another name")).is_some() && n.owner(&output(0, "Headphones (A)")).is_some());
+        assert!(n.owner(&output(7, "Headphones (A)")).is_none() && n.owner(&output(0, "Speakers (Realtek)")).is_none());
         // A mouse is there as soon as it is in reach.
         let mouse = |linked| vec![Bluetooth { container: 2, linked, connected: linked, ..Default::default() }];
         n.listed(mouse(false), true);

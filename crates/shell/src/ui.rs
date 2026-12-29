@@ -208,6 +208,9 @@ impl Badge {
         }
     }
 }
+/// How large what goes round is, and how thick its line.
+pub const SPIN_R: f32 = 7.0;
+pub const SPIN_W: f32 = 2.0;
 /// The red that programs use for theirs, dark enough for white letters.
 const BADGE: Color = smooth_core::color::rgb(0xd92d3a);
 
@@ -268,6 +271,8 @@ pub struct Out {
     /// Parts of a scrolled list that change places. They are not painted with it, but glide, each as a picture of its own.
     pub tiles: Vec<(String, Rect)>,
     pub wave: Option<(Rect, Color)>,
+    /// Where something goes round while it is being waited for.
+    pub spins: Vec<(Rect, Color)>,
     pub thumbs: Vec<(isize, Rect)>,
     /// Text too long for its place: it scrolls by.
     pub marquee: Option<(Rect, String, TextStyle)>,
@@ -395,9 +400,13 @@ impl<'a, 'p> Ui<'a, 'p> {
     }
     /// The same without anything behind it.
     pub fn turning(&mut self, r: Rect) {
-        let at = self.st.spin;
-        self.p.arc(r.cx(), r.cy(), 7.0, 2.0, 0.0, 1.0, self.c.text.alpha(0.16));
-        self.p.arc(r.cx(), r.cy(), 7.0, 2.0, at, at + 0.3, self.c.ink);
+        self.p.arc(r.cx(), r.cy(), SPIN_R, SPIN_W, 0.0, 1.0, self.c.text.alpha(0.16));
+        if self.flat {
+            self.p.arc(r.cx(), r.cy(), SPIN_R, SPIN_W, 0.1, 0.4, self.c.ink);
+        } else {
+            // The compositor turns it. Painted anew by a timer it would jerk.
+            self.out.spins.push((r, self.c.ink));
+        }
     }
     pub fn button(&mut self, r: Rect, glyph: Option<char>, label: &str, kind: Kind, act: Act) -> &mut Spot {
         let (bg, fg) = match kind {

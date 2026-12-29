@@ -569,3 +569,39 @@ impl CountdownRing {
         fade(&self.visual, None, 0.0, time, Duration::ZERO)
     }
 }
+
+/// An arc that goes round while something is being done.
+pub struct Spinner {
+    pub visual: ShapeVisual,
+}
+impl Spinner {
+    /// In the middle of `r`. Without `turns` it stands still, for those who want no movement.
+    pub fn new(gfx: &Gfx, r: Rect, radius: f32, stroke: f32, col: Color, turns: bool) -> Result<Spinner> {
+        const ROUND: Duration = Duration::from_millis(900);
+        let c = &gfx.compositor;
+        let half = (radius + stroke).ceil();
+        let visual = c.CreateShapeVisual()?;
+        visual.SetSize(v2(half * 2.0, half * 2.0))?;
+        visual.SetOffset(v3(r.cx() - half, r.cy() - half))?;
+        visual.SetCenterPoint(v3(half, half))?;
+        let g = c.CreateEllipseGeometry()?;
+        g.SetCenter(v2(half, half))?;
+        g.SetRadius(v2(radius, radius))?;
+        g.SetTrimEnd(0.3)?;
+        let s = c.CreateSpriteShapeWithGeometry(&g)?;
+        s.SetStrokeThickness(stroke)?;
+        s.SetStrokeStartCap(CompositionStrokeCap::Round)?;
+        s.SetStrokeEndCap(CompositionStrokeCap::Round)?;
+        s.SetStrokeBrush(&c.CreateColorBrushWithColor(ui_color(col))?)?;
+        visual.Shapes()?.Append(&s)?;
+        if turns {
+            let a = c.CreateScalarKeyFrameAnimation()?;
+            a.InsertKeyFrame(0.0, 0.0)?;
+            a.InsertKeyFrameWithEasingFunction(1.0, 360.0, &c.CreateLinearEasingFunction()?)?;
+            a.SetDuration(span(ROUND))?;
+            a.SetIterationBehavior(AnimationIterationBehavior::Forever)?;
+            visual.StartAnimation(h!("RotationAngleInDegrees"), &a)?;
+        }
+        Ok(Spinner { visual })
+    }
+}

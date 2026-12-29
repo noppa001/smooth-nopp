@@ -687,6 +687,60 @@ pub struct Hint {
     pub until: Instant,
 }
 
+/// What is said in the pill next, when several small things happen at once.
+#[derive(Default)]
+pub struct Hints(Vec<Later>);
+struct Later {
+    /// `until` counts only for one that turns: then it is over, shown or not.
+    hint: Hint,
+    lasts: Duration,
+    /// Something is about to be said that comes first.
+    from: Option<Instant>,
+}
+impl Hints {
+    /// Say something for so long. What is there already is seen to its end, unless this is `urgent` or that would go on for long:
+    /// then it comes back after. News about the same thing take its place.
+    pub fn say(&mut self, there: &mut Option<Hint>, new: Hint, lasts: Duration, urgent: bool, now: Instant) {
+        self.forget(&new.what);
+        let new = Hint { until: now + lasts, ..new };
+        match there.take().filter(|h| h.until > now && h.what != new.what) {
+            Some(h) if h.turns || urgent => {
+                self.0.insert(0, Later { lasts: h.until - now, hint: h, from: None });
+                *there = Some(new);
+            }
+            Some(h) => {
+                *there = Some(h);
+                self.0.push(Later { hint: new, lasts, from: None });
+            }
+            None => *there = Some(new),
+        }
+        self.0.truncate(3);
+    }
+    /// Say it after what is about to come, or then if that does not come.
+    pub fn wait(&mut self, new: Hint, lasts: Duration, from: Instant) {
+        self.forget(&new.what);
+        self.0.push(Later { hint: new, lasts, from: Some(from) });
+    }
+    /// What the others have waited for has been said.
+    pub fn come(&mut self) {
+        self.0.iter_mut().for_each(|l| l.from = None);
+    }
+    pub fn forget(&mut self, what: &str) {
+        self.0.retain(|l| l.hint.what != what);
+    }
+    /// The next one, when nothing is said any more.
+    pub fn next(&mut self, there: &mut Option<Hint>, now: Instant) -> bool {
+        if there.as_ref().is_some_and(|h| h.until > now) {
+            return false;
+        }
+        self.0.retain(|l| !l.hint.turns || l.hint.until > now);
+        let Some(i) = self.0.iter().position(|l| l.from.is_none_or(|t| t <= now)) else { return false };
+        let l = self.0.remove(i);
+        *there = Some(Hint { until: if l.hint.turns { l.hint.until } else { now + l.lasts }, ..l.hint });
+        true
+    }
+}
+
 /// How long paused music stays in the pill, where one can go on with it.
 const SILENCE: Duration = Duration::from_secs(300);
 
@@ -821,8 +875,6 @@ pub struct State {
     pub gpu_busy: Option<Instant>,
     /// Whether it has that place now, and while it comes or goes how much of it can be seen, 0–1.
     pub gpu_on: bool,
-    /// How far what shows that a device is being connected has turned, 0..1.
-    pub spin: f32,
     pub gpu_fade: Option<f32>,
     /// The island whose panel is open, so it has to stay.
     pub panel_of: Option<Island>,
@@ -1074,7 +1126,6 @@ impl State {
             gpu_busy: None,
             gpu_on: false,
             gpu_fade: None,
-            spin: 0.0,
             panel_of: None,
             cpu: Default::default(),
             gpu: Default::default(),
@@ -1912,6 +1963,48 @@ pub mod tests {
             source: Some(0),
             sources: 1,
         }
+    }
+    #[test]
+    fn small_news_wait_for_each_other() {
+        let start = Instant::now();
+        let at = |ms: u64| start + Duration::from_millis(ms);
+        let hint = |what: &str, how, turns| Hint { glyph: ' ', what: what.into(), how, turns, until: start };
+        let (short, long) = (Duration::from_millis(1800), Duration::from_secs(15));
+        let (mut all, mut there) = (Hints::default(), None);
+        let says = |h: &Option<Hint>| h.as_ref().map(|h| (h.what.clone(), h.how));
+        let is = |what: &str, how| Some((what.to_string(), how));
+        // Headphones go, and what sounds instead is told after that, though it is known first.
+        all.wait(hint("Speakers", "", false), short, at(2500));
+        assert!(!all.next(&mut there, at(100)) && there.is_none());
+        all.say(&mut there, hint("A", "gone", false), short, false, at(1500));
+        all.come();
+        assert_eq!(says(&there), is("A", "gone"));
+        assert!(!all.next(&mut there, at(3000)));
+        assert!(all.next(&mut there, at(3300)));
+        assert_eq!((says(&there), there.as_ref().unwrap().until), (is("Speakers", ""), at(5100)));
+        // Nothing else has come: it does not wait for ever.
+        (all, there) = (Hints::default(), None);
+        all.wait(hint("Speakers", "", false), short, at(2500));
+        assert!(all.next(&mut there, at(2500)));
+        // What goes on for long makes room and comes back, but not when it is over.
+        (all, there) = (Hints::default(), None);
+        all.say(&mut there, hint("A", "comes", true), long, false, at(0));
+        all.say(&mut there, hint("Caps Lock", "On", false), short, true, at(1000));
+        assert_eq!(says(&there), is("Caps Lock", "On"));
+        all.say(&mut there, hint("Caps Lock", "Off", false), short, true, at(1200));
+        assert_eq!(says(&there), is("Caps Lock", "Off"));
+        assert!(all.next(&mut there, at(3000)));
+        assert_eq!((says(&there), there.as_ref().unwrap().until), (is("A", "comes"), at(15_000)));
+        all.say(&mut there, hint("A", "is there", false), short, false, at(4000));
+        assert_eq!(says(&there), is("A", "is there"));
+        assert!(!all.next(&mut there, at(9000)), "nothing is left of the way there");
+        // Two that differ: one after the other. News about the first are told at once.
+        (all, there) = (Hints::default(), None);
+        all.say(&mut there, hint("A", "is there", false), short, false, at(0));
+        all.say(&mut there, hint("B", "is there", false), short, false, at(100));
+        assert_eq!(says(&there), is("A", "is there"));
+        assert!(all.next(&mut there, at(1800)));
+        assert_eq!(says(&there), is("B", "is there"));
     }
     #[test]
     fn the_pill_keeps_the_song_until_the_next_one() {

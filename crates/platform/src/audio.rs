@@ -18,6 +18,8 @@ pub struct Device {
     pub id: String,
     pub name: String,
     pub headphones: bool,
+    /// The device it is a part of, by its number in Windows; 0 if that is not known.
+    pub of: u128,
 }
 #[derive(Clone, Debug, PartialEq)]
 pub struct Session {
@@ -150,7 +152,8 @@ fn devices(e: &IMMDeviceEnumerator) -> Result<Vec<Device>> {
             let p = d.OpenPropertyStore(STGM_READ)?;
             let key = PROPERTYKEY { fmtid: DEVPKEY_Device_FriendlyName.fmtid, pid: DEVPKEY_Device_FriendlyName.pid };
             let form = p.GetValue(&PKEY_AudioEndpoint_FormFactor).ok().and_then(|v| u32::try_from(&v).ok()).unwrap_or(1);
-            out.push(Device { id: take(d.GetId()?), name: p.GetValue(&key)?.to_string(), headphones: matches!(form as i32, 3 | 5) });
+            let of = p.GetValue(&crate::headset::OF).and_then(|v| windows::Win32::System::Com::StructuredStorage::PropVariantToGUID(&v)).map_or(0, |g| g.to_u128());
+            out.push(Device { id: take(d.GetId()?), name: p.GetValue(&key)?.to_string(), headphones: matches!(form as i32, 3 | 5), of });
         }
         Ok(out)
     }

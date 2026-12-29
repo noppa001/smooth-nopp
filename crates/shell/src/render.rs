@@ -571,7 +571,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         "menu-reset" => What::Menu(Menu::Reset(Page::Look)),
         "linking" => {
             let d = st.net.devices.iter().find(|d| d.audio).map_or(0, |d| d.container);
-            (st.net.asked, st.spin) = (vec![os::net::Asked { device: d, connect: true, failed: false }], 0.1);
+            st.net.asked = vec![os::net::Asked { device: d, connect: true, failed: false }];
             What::Quick(Quick::Bluetooth)
         }
         "menu-level" => What::Menu(Menu::Level(smooth_core::config::Level::Disk)),
@@ -677,7 +677,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                     "keyboard" => st.keyboard_until = Some(soon),
                     "caps" => st.hint = Some(Hint { glyph: g::KEYBOARD, what: "Caps Lock".into(), how: tr("On"), turns: false, until: soon }),
                     "output" => st.hint = Some(Hint { glyph: g::HEADPHONES, what: "Headphones (WH-900)".into(), how: "", turns: false, until: soon }),
-                    "linking" => (st.hint, st.spin) = (Some(Hint { glyph: g::HEADPHONES, what: "WH-900".into(), how: tr("Connecting…"), turns: true, until: soon }), 0.1),
+                    "linking" => st.hint = Some(Hint { glyph: g::HEADPHONES, what: "WH-900".into(), how: tr("Connecting…"), turns: true, until: soon }),
                     "light" => st.light = Some((0.7, soon)),
                     "greeting" | "date" | "weather" | "words" | "dot" => {
                         quiet(st);
@@ -1179,7 +1179,7 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
         source: Some(1),
         sources: 3,
     });
-    let dev = |id: &str, name: &str, h| os::audio::Device { id: id.into(), name: name.into(), headphones: h };
+    let dev = |id: &str, name: &str, h| os::audio::Device { id: id.into(), name: name.into(), headphones: h, of: 0 };
     let ses = |exe: &str, volume, muted| os::audio::Session { exe: exe.into(), volume, muted, playing: true };
     st.sound = os::audio::Sound {
         volume: 0.62,
