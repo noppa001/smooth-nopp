@@ -10,6 +10,7 @@ pub mod clipboard;
 pub mod desks;
 pub mod download;
 pub mod downloads;
+pub mod drives;
 pub mod files;
 pub mod gpu;
 pub mod heat;

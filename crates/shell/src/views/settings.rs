@@ -450,6 +450,8 @@ fn keys_of(p: Page) -> &'static [&'static str] {
             "pill.brightness",
             "pill.changes",
             "pill.changes_seconds",
+            "pill.low_battery",
+            "pill.usb",
             "bar.stats_together",
             "bar.main_only",
             "bar.wallpaper_engine",
@@ -957,7 +959,9 @@ fn pill(l: &mut List) {
         l.toggle(tr("Brightness"), tr("The pill shows it instead of the Windows bubble"), cfg.pill.brightness, |c| c.pill.brightness ^= true);
     }
     l.toggle(tr("Small changes"), "Caps Lock, Num Lock, another sound output and Bluetooth headphones show for a moment", cfg.pill.changes, |c| c.pill.changes ^= true);
-    if cfg.pill.changes {
+    l.select("Low battery of Bluetooth devices", "The pill tells once when headphones, a mouse or others have no more left", &low_battery_name(cfg.pill.low_battery), 56.0, Menu::LowBattery);
+    l.toggle("USB drives", "The pill tells when one is plugged in or taken out", cfg.pill.usb, |c| c.pill.usb ^= true);
+    if cfg.pill.changes || cfg.pill.low_battery > 0 || cfg.pill.usb {
         l.select("Small changes stay for", "One after the other when there are several", &format!("{} s", cfg.pill.changes_seconds), 56.0, Menu::HintLasts);
     }
 }
@@ -1479,6 +1483,14 @@ fn about(l: &mut List) {
     l.toggle(tr("Look for new versions"), tr("Asks GitHub a few times a day; nothing is installed by itself"), cfg.general.updates, |c| c.general.updates ^= true);
     l.note(tr("Free software under the GPL 3.0 licence. An independent project, not connected with Microsoft."));
     l.button(tr("Quit"), tr("The Windows taskbar comes back at once"), tr("Quit"), Act::Quit);
+}
+
+pub fn low_battery_name(p: u8) -> String {
+    if p == 0 {
+        tr("Off").into()
+    } else {
+        smooth_core::i18n::percent(p as u32)
+    }
 }
 
 /// Limits from anywhere, in the format of `usage::own`.

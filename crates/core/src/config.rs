@@ -1022,6 +1022,10 @@ pub struct PillCfg {
     pub changes: bool,
     /// How many seconds each of them stays.
     pub changes_seconds: u32,
+    /// Tell when a Bluetooth device has no more than so many percent left. 0: never.
+    pub low_battery: u8,
+    /// Tell when a USB drive is plugged in or taken out.
+    pub usb: bool,
     pub music: bool,
     /// Players whose music it leaves out, by the names Windows has for them.
     pub quiet: Vec<String>,
@@ -1421,7 +1425,7 @@ impl Default for Status {
 }
 impl Default for PillCfg {
     fn default() -> Self {
-        Self { at_rest: AtRest::Greeting, words: String::new(), brightness: true, changes: false, changes_seconds: 2, music: true, quiet: vec![], keys: true, progress: false, player: false, lyrics: false }
+        Self { at_rest: AtRest::Greeting, words: String::new(), brightness: true, changes: false, changes_seconds: 2, low_battery: 0, usb: false, music: true, quiet: vec![], keys: true, progress: false, player: false, lyrics: false }
     }
 }
 impl Default for Home {
@@ -1672,6 +1676,7 @@ impl Config {
         }
         self.alerts.seconds = self.alerts.seconds.clamp(2, 60);
         self.pill.changes_seconds = self.pill.changes_seconds.clamp(1, 15);
+        self.pill.low_battery = self.pill.low_battery.min(50);
         self.home.focus_minutes = self.home.focus_minutes.clamp(1, 240);
         self.widgets.truncate(12);
         for w in &mut self.widgets {

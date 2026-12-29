@@ -50,6 +50,8 @@ pub enum Ime {
 /// What happened, in the order it happened. The first number is the window, points are desktop pixels.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Ev {
+    /// A drive has come or gone, or something else that has a letter or a driver.
+    Plugged,
     Move(isize, i32, i32),
     Leave(isize),
     Press(isize, Button, i32, i32),
@@ -380,6 +382,8 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
                     push(Ev::Drop(me, crate::drop::Load::Files, (pt.x, pt.y), files, vec![], None));
                 }
             }
+            // Windows tells every window about a letter that comes or goes, and about much else.
+            WM_DEVICECHANGE if matches!(w.0 as u32, DBT_DEVICEARRIVAL | DBT_DEVICEREMOVECOMPLETE) => push(Ev::Plugged),
             WM_SETTINGCHANGE => {
                 LINES.set(None);
                 push(Ev::Settings(w.0 as u32));

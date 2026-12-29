@@ -3,6 +3,11 @@
 Only what is different from the original. For everything else see the
 [changes of Smooth](https://github.com/fursonek/smooth/blob/main/CHANGELOG.md).
 
+## Unreleased
+
+- The pill can tell when the battery of a Bluetooth device gets low: at 10, 15, 20 or 30 %.
+- It can tell when a USB drive is plugged in or taken out.
+
 ## 0.7.1-nopp.2
 
 - The clock of the Home panel can count the seconds.

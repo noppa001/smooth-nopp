@@ -275,6 +275,11 @@ fn items(st: &State, ctx: Ctx, m: &Menu) -> Vec<Option<Item>> {
             v.extend([None, i(g::SETTINGS, tr("Language settings"), Act::Url("ms-settings:regionlanguage".into()))]);
             v
         }
+        Menu::LowBattery => {
+            let now = st.cfg.pill.low_battery;
+            let line = |p: u8| i(if now == p { g::CHECK } else { NONE }, &super::settings::low_battery_name(p), Act::Set(std::rc::Rc::new(move |c: &mut Config| c.pill.low_battery = p)));
+            [0, 10, 15, 20, 30].map(line).into()
+        }
         Menu::HintLasts => {
             let now = st.cfg.pill.changes_seconds;
             let line = |s: u32| i(if now == s { g::CHECK } else { NONE }, &format!("{s} s"), Act::Set(std::rc::Rc::new(move |c: &mut Config| c.pill.changes_seconds = s)));

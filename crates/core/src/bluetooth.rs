@@ -1,4 +1,5 @@
 //! Bluetooth devices: what each one is, and which of the batteries Windows knows belongs to it.
+use std::time::{Duration, Instant};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum DeviceKind {
@@ -134,6 +135,47 @@ pub fn devices(paired: Vec<Paired>, levels: &[Level], sound: &[(u128, bool)]) ->
     all
 }
 
+/// Tells when a battery gets low, once until it has been charged or the device has been away.
+#[derive(Default)]
+pub struct LowBatteries(Vec<Known>);
+struct Known {
+    container: u128,
+    since: Instant,
+    told: bool,
+}
+impl LowBatteries {
+    /// Until it has told anew, Windows may still have the number from the last time, before it was charged.
+    const SETTLES: Duration = Duration::from_secs(20);
+    /// So much more has to be left before it is told again: the numbers go up and down a little.
+    const MORE: u8 = 5;
+    /// Those that have no more than `at` percent left now, and when to look again if that is not sure yet.
+    pub fn look<'a>(&mut self, devices: &'a [Bluetooth], at: u8, now: Instant) -> (Vec<(&'a Bluetooth, u8)>, Option<Instant>) {
+        self.0.retain(|k| devices.iter().any(|d| d.connected && d.container == k.container));
+        let (mut low, mut again) = (vec![], None);
+        for d in devices.iter().filter(|d| d.connected && d.container != 0) {
+            let i = self.0.iter().position(|k| k.container == d.container).unwrap_or_else(|| {
+                self.0.push(Known { container: d.container, since: now, told: false });
+                self.0.len() - 1
+            });
+            let k = &mut self.0[i];
+            match d.battery {
+                Some(b) if b > at.saturating_add(Self::MORE) => k.told = false,
+                Some(b) if b <= at && !k.told => {
+                    let sure = k.since + Self::SETTLES;
+                    if now >= sure {
+                        k.told = true;
+                        low.push((d, b));
+                    } else {
+                        again = Some(again.map_or(sure, |a: Instant| a.min(sure)));
+                    }
+                }
+                _ => {}
+            }
+        }
+        (low, again)
+    }
+}
+
 /// Those with a ring on the bar. There is room for three, and what is nearly empty matters most.
 pub fn rings(devices: &[Bluetooth]) -> Vec<(&Bluetooth, u8)> {
     let mut all: Vec<_> = devices.iter().filter(|d| d.connected).filter_map(|d| Some((d, d.battery?))).collect();
@@ -147,6 +189,34 @@ pub fn rings(devices: &[Bluetooth]) -> Vec<(&Bluetooth, u8)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_low_battery_is_told_once() {
+        let start = Instant::now();
+        let at = |s: u64| start + Duration::from_secs(s);
+        let d = |connected, battery| vec![Bluetooth { name: "A".into(), container: 1, connected, battery, ..Default::default() }];
+        let mut all = LowBatteries::default();
+        let mut look = |devices: Vec<Bluetooth>, s| {
+            let (low, again) = all.look(&devices, 15, at(s));
+            (low.iter().map(|l| l.1).collect::<Vec<_>>(), again)
+        };
+        // The number from before it was charged.
+        assert_eq!(look(d(true, Some(10)), 0), (vec![], Some(at(20))));
+        assert_eq!(look(d(true, Some(90)), 16), (vec![], None));
+        assert_eq!(look(d(true, Some(16)), 600), (vec![], None));
+        assert_eq!(look(d(true, Some(15)), 1200), (vec![15], None));
+        for (battery, s) in [(14, 1800), (16, 2400), (15, 3000), (5, 3600)] {
+            assert_eq!(look(d(true, Some(battery)), s).0, [0u8; 0], "{battery}");
+        }
+        // Charged a little, and low once more.
+        assert!(look(d(true, Some(40)), 4200).0.is_empty());
+        assert_eq!(look(d(true, Some(12)), 9000).0, [12]);
+        // Away and back.
+        assert!(look(d(false, None), 9100).0.is_empty());
+        assert_eq!(look(d(true, Some(12)), 9200), (vec![], Some(at(9220))));
+        assert_eq!(look(d(true, Some(12)), 9220).0, [12]);
+        assert_eq!(look(d(true, None), 9300), (vec![], None), "one that tells nothing");
+    }
     fn paired(name: &str, container: u128, low_energy: bool, connected: bool) -> Paired {
         Paired { name: name.into(), container, low_energy, connected, kind: DeviceKind::Other }
     }

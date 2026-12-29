@@ -558,17 +558,21 @@ fn busy(was: (i64, i64), now: (i64, i64)) -> f32 {
     (1.0 - idle as f64 / time as f64).clamp(0.0, 1.0) as f32
 }
 /// Ask a drive something that needs no rights and does not wake it up.
-fn ask<T: Default>(path: &str, code: u32) -> Option<T> {
+pub(crate) fn ask<T: Default>(path: &str, code: u32) -> Option<T> {
+    ask_with::<(), T>(path, code, None)
+}
+pub(crate) fn ask_with<Q, T: Default>(path: &str, code: u32, question: Option<&Q>) -> Option<T> {
     unsafe {
         let h = CreateFileW(&HSTRING::from(path), 0, FILE_SHARE_READ | FILE_SHARE_WRITE, None, OPEN_EXISTING, Default::default(), None).ok()?;
         let (mut out, mut n) = (T::default(), 0u32);
-        let done = DeviceIoControl(h, code, None, 0, Some(&mut out as *mut T as _), size_of::<T>() as u32, Some(&mut n), None);
+        let done =
+            DeviceIoControl(h, code, question.map(|q| q as *const Q as _), question.map_or(0, |_| size_of::<Q>() as u32), Some(&mut out as *mut T as _), size_of::<T>() as u32, Some(&mut n), None);
         let _ = CloseHandle(h);
         done.ok().map(|_| out)
     }
 }
 /// The number of the drive a letter is on. A volume over several drives has none.
-fn drive(letter: char) -> Option<u32> {
+pub(crate) fn drive(letter: char) -> Option<u32> {
     ask::<STORAGE_DEVICE_NUMBER>(&format!(r"\\.\{letter}:"), IOCTL_STORAGE_GET_DEVICE_NUMBER).map(|d| d.DeviceNumber)
 }
 fn drive_times(n: u32) -> Option<(i64, i64)> {
@@ -664,23 +668,27 @@ impl Watched {
 
 /// The letters of the disks that are built in, or behave like it.
 pub(crate) fn fixed() -> Vec<char> {
-    const FIXED: u32 = 3;
+    letters().into_iter().filter(|l| l.1 == FIXED).map(|l| l.0).collect()
+}
+pub(crate) const FIXED: u32 = 3;
+/// All that are in use, each with the kind of its drive.
+pub(crate) fn letters() -> Vec<(char, u32)> {
     let mask = unsafe { GetLogicalDrives() };
     let letters = (0..26u32).filter(|i| mask & (1 << i) != 0).map(|i| (b'A' + i as u8) as char);
-    letters.filter(|l| unsafe { GetDriveTypeW(&HSTRING::from(format!("{l}:\\"))) == FIXED }).collect()
+    letters.map(|l| (l, unsafe { GetDriveTypeW(&HSTRING::from(format!("{l}:\\"))) })).collect()
 }
 pub fn disks() -> Vec<Disk> {
-    fixed()
-        .into_iter()
-        .filter_map(|letter| unsafe {
-            let root = HSTRING::from(format!("{letter}:\\"));
-            let (mut free, mut total) = (0u64, 0u64);
-            GetDiskFreeSpaceExW(&root, Some(&mut free), Some(&mut total), None).ok()?;
-            let mut b = [0u16; 64];
-            let _ = GetVolumeInformationW(&root, Some(&mut b), None, None, None, None);
-            (total > 0).then(|| Disk { letter, label: crate::util::text(&b), free, total, busy: 0.0 })
-        })
-        .collect()
+    fixed().into_iter().filter_map(disk).collect()
+}
+pub(crate) fn disk(letter: char) -> Option<Disk> {
+    unsafe {
+        let root = HSTRING::from(format!("{letter}:\\"));
+        let (mut free, mut total) = (0u64, 0u64);
+        GetDiskFreeSpaceExW(&root, Some(&mut free), Some(&mut total), None).ok()?;
+        let mut b = [0u16; 64];
+        let _ = GetVolumeInformationW(&root, Some(&mut b), None, None, None, None);
+        (total > 0).then(|| Disk { letter, label: crate::util::text(&b), free, total, busy: 0.0 })
+    }
 }
 
 #[cfg(test)]

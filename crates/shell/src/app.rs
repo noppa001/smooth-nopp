@@ -54,6 +54,10 @@ fn measure_every(on_bar: bool, opened: bool, game: bool, looks: u32) -> Option<u
 /// Things that happen at a time.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tick {
+    /// A battery was low a moment ago. See whether it still is.
+    LowBattery,
+    /// See which drives are plugged in.
+    Drives,
     /// Say in the pill what has waited for something else.
     Hint,
     /// The next picture of the graphics card coming or going.
@@ -428,6 +432,9 @@ pub struct App {
     /// What was told last about a Bluetooth device, which one it was, and when.
     device_news: Option<(u128, net::News, Instant)>,
     hints: crate::state::Hints,
+    low: smooth_core::bluetooth::LowBatteries,
+    /// The drives that can be pulled out, once they are known.
+    drives: Option<Vec<os::drives::Drive>>,
     /// About updates, from one run to the next.
     memory: Memory,
     /// The pins the order of the apps was made for.
@@ -622,6 +629,8 @@ impl App {
             devices: Devices { watched: false, fresh: false, next: Instant::now() },
             device_news: None,
             hints: Default::default(),
+            low: Default::default(),
+            drives: None,
             memory: store::load(&crate::update::memory_file()),
             pins_were: vec![],
             explorer_pins: None,
@@ -645,6 +654,7 @@ impl App {
         wins::watch(a.link.post(Msg::Windows));
         wins::watch_xbox(a.link.post(Msg::Xbox));
         os::privacy::watch(a.link.post(Msg::InUse));
+        a.after(Tick::Drives, 1000);
         if a.st.cfg.alerts.downloads {
             os::downloads::watch(a.link.post(Msg::Downloaded));
         }
@@ -1119,6 +1129,12 @@ impl App {
                 self.track(t);
             }
             Tick::Hint => self.next_hint(),
+            Tick::LowBattery => self.low_batteries(),
+            Tick::Drives => {
+                if self.st.cfg.pill.usb {
+                    jobs::drives(&self.link);
+                }
+            }
             Tick::Pill => {
                 self.next_hint();
                 let now = Instant::now();
@@ -1470,6 +1486,8 @@ impl App {
                 }
             }
             Ev::Shell(code, h) => self.shell(code, h),
+            // It may take a moment until a new one can be read.
+            Ev::Plugged => self.later(Tick::Drives, 700),
             Ev::Clipboard => {
                 if self.st.cfg.feeds.clipboard {
                     let _ = self.to.clips.send(());
@@ -1637,12 +1655,13 @@ impl App {
     /// The rings for batteries hear at once who comes and goes. What is left in them is read now and then, while they are seen.
     fn look_at_devices(&mut self) {
         let rings = self.st.cfg.status.devices && self.visible;
-        let on = rings || self.visible && (self.st.cfg.pill.changes || matches!(self.panel(), Some(What::Quick(Quick::Bluetooth))));
+        let low = self.st.cfg.pill.low_battery > 0 && self.visible;
+        let on = rings || low || self.visible && (self.st.cfg.pill.changes || matches!(self.panel(), Some(What::Quick(Quick::Bluetooth))));
         if on != self.devices.watched {
             (self.devices.watched, self.devices.next) = (on, Instant::now());
             let _ = self.to.net.send(net::Cmd::WatchDevices(on));
         }
-        if rings && self.shows(|i| i == Island::Status) && !self.game {
+        if (low || rings && self.shows(|i| i == Island::Status)) && !self.game {
             self.at(Tick::Devices, self.devices.next);
         } else {
             self.cancel(Tick::Devices);
@@ -1910,6 +1929,7 @@ impl App {
                     if let Some((d, news)) = news {
                         self.device_told(&d, news);
                     }
+                    self.low_batteries();
                 }
             }
             Msg::PeripheralBatteries(devices) => {
@@ -2034,6 +2054,7 @@ impl App {
                 };
                 self.turn_gpu();
             }
+            Msg::Drives(now) => self.drives_told(now),
             Msg::Lights(l, busy) => {
                 // Not what was on its way when nobody wanted it any more.
                 if self.watching.is_some() {
@@ -2863,19 +2884,23 @@ impl App {
         self.say_hint(glyph, what, how, false, true);
     }
     /// `turns`: it is still going on. `urgent`: the user has just pressed a key for it.
-    fn say_hint(&mut self, glyph: char, what: &str, how: &'static str, turns: bool, urgent: bool) {
+    fn say_hint(&mut self, glyph: char, what: &str, how: &str, turns: bool, urgent: bool) {
         if self.st.cfg.pill.changes {
-            let now = Instant::now();
-            let new = Hint { glyph, what: what.into(), how, turns, until: now };
-            let lasts = if turns { Duration::from_secs(15) } else { self.hint_lasts() };
-            self.hints.say(&mut self.st.hint, new, lasts, urgent, now);
-            // Not while it waits for another one.
-            if let Some(h) = self.st.hint.take_if(|h| h.what == what) {
-                self.st.hush();
-                self.st.hint = Some(h);
-            }
-            self.dirty |= topic::PILL;
+            self.say_small(glyph, what, how, turns, urgent);
         }
+    }
+    /// The same for what has a setting of its own.
+    fn say_small(&mut self, glyph: char, what: &str, how: &str, turns: bool, urgent: bool) {
+        let now = Instant::now();
+        let new = Hint { glyph, what: what.into(), how: how.into(), turns, until: now };
+        let lasts = if turns { Duration::from_secs(15) } else { self.hint_lasts() };
+        self.hints.say(&mut self.st.hint, new, lasts, urgent, now);
+        // Not while it waits for another one.
+        if let Some(h) = self.st.hint.take_if(|h| h.what == what) {
+            self.st.hush();
+            self.st.hint = Some(h);
+        }
+        self.dirty |= topic::PILL;
     }
     /// How long the pill tells about something small.
     fn hint_lasts(&self) -> Duration {
@@ -2900,13 +2925,38 @@ impl App {
         let goes = gone.is_some_and(|g| net.owner(&g).is_some_and(|b| !told(b, false)));
         if comes || goes {
             if self.st.cfg.pill.changes {
-                let hint = Hint { glyph, what: d.name.clone(), how: "", turns: false, until: Instant::now() };
+                let hint = Hint { glyph, what: d.name.clone(), how: String::new(), turns: false, until: Instant::now() };
                 self.hints.wait(hint, self.hint_lasts(), Instant::now() + Duration::from_millis(2500));
                 self.later(Tick::Hint, 2550);
             }
             return;
         }
         self.say_hint(glyph, &d.name, "", false, false);
+    }
+    fn low_batteries(&mut self) {
+        let at = self.st.cfg.pill.low_battery;
+        if at == 0 {
+            return self.low = Default::default();
+        }
+        let (low, again) = self.low.look(&self.st.net.devices, at, Instant::now());
+        let low: Vec<_> = low.into_iter().map(|(d, left)| (views::bar::device_glyph(d.kind), d.name.clone(), left)).collect();
+        for (glyph, name, left) in low {
+            self.say_small(glyph, &name, &tr("{} left").replace("{}", &smooth_core::i18n::percent(left as u32)), false, false);
+        }
+        self.cancel(Tick::LowBattery);
+        if let Some(t) = again {
+            self.at(Tick::LowBattery, t);
+        }
+    }
+    /// What was plugged in before anybody looked is no news.
+    fn drives_told(&mut self, now: Vec<os::drives::Drive>) {
+        if !self.st.cfg.pill.usb {
+            return self.drives = None;
+        }
+        for (d, there) in self.drives.as_ref().map_or(vec![], |was| os::drives::news(was, &now)) {
+            self.say_small(g::USB, &d.name("USB drive"), if there { tr("Connected") } else { "Removed" }, false, false);
+        }
+        self.drives = Some(now);
     }
     /// Headphones or speakers come or go. While that lasts it stays in the pill, until there is news about them.
     fn device_told(&mut self, d: &net::Bluetooth, news: net::News) {
@@ -4566,6 +4616,13 @@ impl App {
         }
         if now.general.updates && !was.general.updates {
             self.look_for_update();
+        }
+        if was.pill.usb != now.pill.usb {
+            self.drives = None;
+            self.after(Tick::Drives, 0);
+        }
+        if was.pill.low_battery != now.pill.low_battery {
+            self.low_batteries();
         }
         if was.feeds.github != now.feeds.github {
             self.st.github.clear();

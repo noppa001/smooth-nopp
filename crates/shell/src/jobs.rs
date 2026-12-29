@@ -72,6 +72,8 @@ pub enum Msg {
     Stats(os::stats::Stats, Option<Vec<os::stats::Process>>, Option<os::gpu::Card>, Option<Vec<os::stats::NetApp>>),
     /// The lights of the drives, and whether one was busy enough lately for the island to show.
     Lights(Vec<os::stats::Light>, bool),
+    /// The drives that can be pulled out.
+    Drives(Vec<os::drives::Drive>),
     Copied(Copied),
     /// Pictures dropped on the bar that were no files, and the text that came with them.
     Brought(Vec<Copied>, Option<String>),
@@ -506,6 +508,12 @@ pub fn lights(link: &Link) -> Sender<Option<Watch>> {
         }
     });
     tx
+}
+
+/// Looking for them may take a moment.
+pub fn drives(link: &Link) {
+    let link = link.clone();
+    thread("drives", move || link.send(Msg::Drives(os::drives::list())));
 }
 
 /// One light that stands for all drives.

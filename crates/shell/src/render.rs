@@ -675,9 +675,9 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                     "volume" => st.volume_until = Some(soon),
                     "louder" => (st.volume_until, st.louder) = (Some(soon), st.tasks.iter().find(|t| !t.windows.is_empty()).map(|t| (t.id.clone(), 0.4))),
                     "keyboard" => st.keyboard_until = Some(soon),
-                    "caps" => st.hint = Some(Hint { glyph: g::KEYBOARD, what: "Caps Lock".into(), how: tr("On"), turns: false, until: soon }),
-                    "output" => st.hint = Some(Hint { glyph: g::HEADPHONES, what: "Headphones (WH-900)".into(), how: "", turns: false, until: soon }),
-                    "linking" => st.hint = Some(Hint { glyph: g::HEADPHONES, what: "WH-900".into(), how: tr("Connecting…"), turns: true, until: soon }),
+                    "caps" => st.hint = Some(Hint { glyph: g::KEYBOARD, what: "Caps Lock".into(), how: tr("On").into(), turns: false, until: soon }),
+                    "output" => st.hint = Some(Hint { glyph: g::HEADPHONES, what: "Headphones (WH-900)".into(), how: String::new(), turns: false, until: soon }),
+                    "linking" => st.hint = Some(Hint { glyph: g::HEADPHONES, what: "WH-900".into(), how: tr("Connecting…").into(), turns: true, until: soon }),
                     "light" => st.light = Some((0.7, soon)),
                     "greeting" | "date" | "weather" | "words" | "dot" => {
                         quiet(st);

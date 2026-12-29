@@ -164,6 +164,8 @@ pub enum Menu {
     AtRest,
     /// How long small changes stay in the pill.
     HintLasts,
+    /// When to tell about a low battery of a Bluetooth device.
+    LowBattery,
     /// What the web is searched with.
     Engine,
     RecycleBin,
@@ -683,7 +685,7 @@ pub struct Keys {
 pub struct Hint {
     pub glyph: char,
     pub what: String,
-    pub how: &'static str,
+    pub how: String,
     /// It is still going on, so something turns in place of the sign.
     pub turns: bool,
     pub until: Instant,
@@ -1970,11 +1972,11 @@ pub mod tests {
     fn small_news_wait_for_each_other() {
         let start = Instant::now();
         let at = |ms: u64| start + Duration::from_millis(ms);
-        let hint = |what: &str, how, turns| Hint { glyph: ' ', what: what.into(), how, turns, until: start };
+        let hint = |what: &str, how: &str, turns| Hint { glyph: ' ', what: what.into(), how: how.into(), turns, until: start };
         let (short, long) = (Duration::from_millis(1800), Duration::from_secs(15));
         let (mut all, mut there) = (Hints::default(), None);
-        let says = |h: &Option<Hint>| h.as_ref().map(|h| (h.what.clone(), h.how));
-        let is = |what: &str, how| Some((what.to_string(), how));
+        let says = |h: &Option<Hint>| h.as_ref().map(|h| (h.what.clone(), h.how.clone()));
+        let is = |what: &str, how: &str| Some((what.to_string(), how.to_string()));
         // Headphones go, and what sounds instead is told after that, though it is known first.
         all.wait(hint("Speakers", "", false), short, at(2500));
         assert!(!all.next(&mut there, at(100)) && there.is_none());
