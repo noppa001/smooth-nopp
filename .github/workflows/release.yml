@@ -78,4 +78,4 @@ jobs:
         with:
           name: release
           path: out
-      - run: gh release create "$TAG" out/smooth.exe out/SHA256SUMS.txt --target "$GITHUB_SHA" --title "Smooth ${TAG#v}" --notes-file out/notes.md
+      - run: gh release view "$TAG" > /dev/null 2>&1 || gh release create "$TAG" out/smooth.exe out/SHA256SUMS.txt --target "$GITHUB_SHA" --title "Smooth ${TAG#v}" --notes-file out/notes.md
