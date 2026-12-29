@@ -6,7 +6,11 @@ Read `docs/DESIGN.md` for how it works. Its rules hold here, too.
 ## Rules
 
 - Nothing goes to the original: no pull requests, issues or comments there.
-- Work on the branch `nopp`. `main` stays a clean copy of the original and the default branch.
+- Work on the branch `dev`, also when a session starts on a `claude/...` branch of its own. Nothing is built from it, and it is never deleted.
+- `nopp` is what versions are built from. Move `dev` there only when the owner says to release. `main` stays a clean copy of the original and
+  the default branch.
+- Commits are in the name of the owner, without lines about Claude: `feat:`, `fix:`, `docs:`, `test:` or `chore:`, a plain summary, then short
+  bullets if needed.
 - When the original has a feature as good as ours, use theirs and drop ours.
 - Keep the changelog short and only about what differs from the original. Keep the readme simple.
 - The owner does not write the code. Explain in short, simple words, give ready PowerShell to copy, and ask before big changes.
@@ -49,7 +53,7 @@ A picture of a view: `smooth --render settings-general out.png`.
 
 ## Publishing
 
-Raise the version in `Cargo.toml` (and `Cargo.lock`, by building), add a `## 0.7.1-nopp.N` part to `CHANGELOG.md`, push to `nopp`.
+Raise the version in `Cargo.toml` (and `Cargo.lock`, by building), add a `## 0.7.1-nopp.N` part to `CHANGELOG.md`, commit on `dev`, then push `dev` to `nopp`.
 GitHub builds it and leaves it as a draft under Releases. The owner tries it and clicks Publish release; only then does Smooth offer it.
 Until then every push builds the draft anew. Failed tests do not stop a draft, so read their results and tell the owner before publishing.
 Once a version is out, a push without a new number builds nothing.
