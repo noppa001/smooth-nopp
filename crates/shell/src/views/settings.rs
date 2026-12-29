@@ -489,6 +489,7 @@ fn keys_of(p: Page) -> &'static [&'static str] {
             "home.remind_minutes",
             "home.ring",
             "home.in_place",
+            "home.seconds",
         ],
         Page::Quick => &["quick.tiles", "quick.percent", "quick.all_screens", "quick.chime"],
         Page::Search => &[
@@ -1047,6 +1048,7 @@ fn home(l: &mut List) {
     l.toggle(tr("Notifications"), "", cfg.home.notifications, |c| c.home.notifications ^= true);
     l.toggle(tr("Calendar"), "", cfg.home.calendar, |c| c.home.calendar ^= true);
     l.toggle(tr("Open the brief where I click"), tr("From the date and time too, not only from the middle"), cfg.home.in_place, |c| c.home.in_place ^= true);
+    l.toggle("Seconds on its clock", "Counted only while the panel is open", cfg.home.seconds, |c| c.home.seconds ^= true);
     l.section(tr("Timer and focus"));
     l.toggle(tr("Ring when the time is up"), "", cfg.home.ring, |c| c.home.ring ^= true);
     l.pick(tr("Quick timers"), tr("Minutes"), picks!(cfg.home.timers, home.timers; "3 · 10" => [3, 10], "5 · 15" => [5, 15], "10 · 30" => [10, 30], "20 · 60" => [20, 60]));

@@ -949,7 +949,9 @@ impl App {
         } else {
             self.cancel(Tick::PeripheralBatteries);
         }
-        if !(self.st.cfg.status.seconds && self.st.cfg.status.shows(Symbol::Clock) && self.shows(|i| i == Island::Status)) {
+        let on_bar = self.st.cfg.status.seconds && self.st.cfg.status.shows(Symbol::Clock) && self.shows(|i| i == Island::Status);
+        let in_home = self.st.cfg.home.seconds && self.visible && matches!(self.panel(), Some(What::Home));
+        if !on_bar && !in_home {
             self.cancel(Tick::Clock);
         } else if !self.waiting(Tick::Clock) {
             self.after(Tick::Clock, 0);

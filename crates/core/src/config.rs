@@ -1070,6 +1070,8 @@ impl QuickCfg {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Home {
+    /// The clock of the panel counts the seconds.
+    pub seconds: bool,
     pub media: bool,
     /// The pill shows a new song for a moment, whatever else it has to say.
     pub new_songs: bool,
@@ -1433,6 +1435,7 @@ impl Default for Home {
             notifications: true,
             calendar: false,
             in_place: true,
+            seconds: false,
             in_quick: false,
             prefer_spotify: true,
             focus_minutes: 25,

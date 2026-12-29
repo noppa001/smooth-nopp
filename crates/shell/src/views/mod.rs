@@ -57,7 +57,7 @@ pub mod topic {
     pub const GPU: Topics = 1 << 30;
     pub const STATS: Topics = CPU | MEMORY | DISKS | TRAFFIC | GPU;
     pub const KEYBOARD: Topics = 1 << 28;
-    /// Another second on the clock of the bar.
+    /// Another second on the clock of the bar, or of Home.
     pub const SECOND: Topics = 1 << 29;
     pub const LIGHTS: Topics = 1 << 32;
     /// The graphics card coming to the processor island, or leaving it.
@@ -123,7 +123,7 @@ pub fn topics(w: &What) -> topic::Topics {
         What::Island(I::Steam) => STEAM | ICONS,
         What::Widget(I::Steam) => STEAM | ICONS | VIEW,
         What::Island(I::Custom) | What::Widget(_) => VIEW,
-        What::Home => MEDIA | SOUND | TIMER | NOTES | ICONS | AGENDA | CLOCK | LISTS | EDIT | VIEW | UPDATE,
+        What::Home => MEDIA | SOUND | TIMER | NOTES | ICONS | AGENDA | CLOCK | SECOND | LISTS | EDIT | VIEW | UPDATE,
         What::Player => MEDIA | SOUND | ICONS | VIEW,
         What::Start | What::StartFolder(_) => SEARCH | ICONS | APPS | EDIT | VIEW,
         What::Code => PILL | VIEW,
