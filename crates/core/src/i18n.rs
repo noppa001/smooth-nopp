@@ -334,7 +334,7 @@ macro_rules! languages {
 }
 // English first, then by name. A new language is added here and gets its file in `lang/`.
 languages!(
-    "en" "id" "ca" "cs" "da" "de" "es" "fr" "it" "hu" "nl" "nb" "pl" "pt" "sk" "sv" "vi" "tr"
+    "en" "id" "ca" "cs" "da" "de" "es" "fr" "it" "hu" "nl" "nb" "pl" "pt" "sk" "fi" "sv" "vi" "tr"
     "kk" "ru" "uk" "bn" "th" "ja" "zh-cn" "zh-tw" "ko"
 );
 
@@ -546,6 +546,7 @@ mod tests {
             ("de-AT", "de"),
             ("ja-JP", "ja"),
             ("uk-UA", "uk"),
+            ("fi-FI", "fi"),
             ("nn-NO", "nb"),
             ("nb-NO", "nb"),
             ("da-DK", "da"),
