@@ -487,6 +487,7 @@ Bar on this screen = 在此屏幕上显示任务栏
 One screen always keeps its bar = 始终会有一个屏幕保留任务栏
 On the bar of this screen = 此屏幕的任务栏上
 Not enough room on this screen = 此屏幕上空间不足
+Every app = 全部
 All on main = 全部显示在主屏幕
 Only its own = 仅本屏应用
 Floating panels = 浮动面板

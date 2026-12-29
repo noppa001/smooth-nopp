@@ -487,6 +487,7 @@ Bar on this screen = この画面にバーを表示
 One screen always keeps its bar = 少なくとも1つの画面にはバーが残ります
 On the bar of this screen = この画面のバー
 Not enough room on this screen = この画面には場所が足りません
+Every app = すべて
 All on main = すべてメインに表示
 Only its own = その画面のものだけ
 Floating panels = フローティングパネル

@@ -486,6 +486,7 @@ Bar on this screen = 이 화면에 바 표시
 One screen always keeps its bar = 바는 항상 한 화면에 남아 있습니다
 On the bar of this screen = 이 화면의 바
 Not enough room on this screen = 이 화면에는 공간이 부족합니다
+Every app = 모두
 All on main = 주 화면에 모두
 Only its own = 해당 화면만
 Floating panels = 떠 있는 패널

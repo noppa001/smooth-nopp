@@ -489,6 +489,7 @@ Bar on this screen = Thanh trên màn hình này
 One screen always keeps its bar = Luôn có một màn hình giữ lại thanh
 On the bar of this screen = Trên thanh của màn hình này
 Not enough room on this screen = Không đủ chỗ trên màn hình này
+Every app = Tất cả
 All on main = Chính: tất cả
 Only its own = Chỉ của nó
 Floating panels = Bảng nổi

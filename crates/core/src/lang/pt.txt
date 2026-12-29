@@ -488,6 +488,7 @@ Bar on this screen = Barra nesta tela
 One screen always keeps its bar = Uma tela sempre mantém a sua barra
 On the bar of this screen = Na barra desta tela
 Not enough room on this screen = Não há espaço suficiente nesta tela
+Every app = Todos
 All on main = Todos na principal
 Only its own = Só os da tela
 Floating panels = Painéis flutuantes

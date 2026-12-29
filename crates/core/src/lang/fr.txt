@@ -485,6 +485,7 @@ Bar on this screen = Barre sur cet écran
 One screen always keeps its bar = Un écran garde toujours sa barre
 On the bar of this screen = Sur la barre de cet écran
 Not enough room on this screen = Pas assez de place sur cet écran
+Every app = Toutes
 All on main = Tout au principal
 Only its own = Les siennes
 Floating panels = Panneaux flottants

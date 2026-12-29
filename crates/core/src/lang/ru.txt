@@ -485,6 +485,7 @@ Bar on this screen = Панель на этом экране
 One screen always keeps its bar = На одном экране панель остаётся всегда
 On the bar of this screen = На панели этого экрана
 Not enough room on this screen = На этом экране не хватает места
+Every app = Все
 All on main = Все на главном
 Only its own = Только свои
 Floating panels = Плавающие панели

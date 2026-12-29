@@ -484,6 +484,7 @@ Bar on this screen = Leiste auf diesem Bildschirm
 One screen always keeps its bar = Ein Bildschirm behält seine Leiste immer
 On the bar of this screen = In der Leiste dieses Bildschirms
 Not enough room on this screen = Auf diesem Bildschirm ist nicht genug Platz
+Every app = Alle
 All on main = Haupt: alle
 Only its own = Nur die eigenen
 Floating panels = Schwebende Bereiche

@@ -489,6 +489,7 @@ Bar on this screen = Bu ekranda çubuk
 One screen always keeps its bar = Bir ekranda çubuk her zaman kalır
 On the bar of this screen = Bu ekranın çubuğunda
 Not enough room on this screen = Bu ekranda yeterince yer yok
+Every app = Tümü
 All on main = Ana ekranda tümü
 Only its own = Kendi uygulamaları
 Floating panels = Yüzen paneller

@@ -487,6 +487,7 @@ Bar on this screen = 在此螢幕上顯示工具列
 One screen always keeps its bar = 一定會有一個螢幕保留工具列
 On the bar of this screen = 此螢幕的工具列上
 Not enough room on this screen = 此螢幕上空間不足
+Every app = 全部
 All on main = 主螢幕顯示全部
 Only its own = 僅限該螢幕
 Floating panels = 浮動面板
