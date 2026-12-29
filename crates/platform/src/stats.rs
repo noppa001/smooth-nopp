@@ -701,6 +701,7 @@ mod tests {
     #[test]
     #[ignore = "takes a while"]
     fn soak() {
+        use windows::Win32::System::ProcessStatus::*;
         let look = || unsafe {
             let (mut n, mut m) = (0, PROCESS_MEMORY_COUNTERS_EX::default());
             GetProcessHandleCount(GetCurrentProcess(), &mut n).unwrap();
@@ -711,7 +712,7 @@ mod tests {
         let mut go = |n: usize| {
             for _ in 0..n {
                 l.look(0.0, 0.3, 8);
-                s.sample(true, true, true, (true, false));
+                s.sample(true, true, true, true, (true, false));
             }
         };
         go(200);

@@ -684,6 +684,20 @@ fn desks(f: &mut Flow, st: &State) {
     f.gap(8.0);
 }
 
+/// The lights of the drives, each with its letter, or one for all.
+fn lamps(f: &mut Flow, st: &State) {
+    let c = f.c;
+    for l in &st.lights {
+        f.gap(8.0);
+        lamp(f, l);
+        if l.letter == ' ' {
+            f.gap(2.0);
+        } else {
+            f.gap(4.0);
+            f.text(&l.letter.to_string(), 12.5, 600, c.dim);
+        }
+    }
+}
 /// One of the things that measure the computer, as short as it goes. The rest is in its panel.
 fn stat(f: &mut Flow, st: &State, i: Island) {
     let (c, s) = (f.c, &st.stats);
@@ -707,6 +721,10 @@ fn stat(f: &mut Flow, st: &State, i: Island) {
                 gauge(f, if d.total > 0 { 1.0 - d.free as f32 / d.total as f32 } else { 0.0 }, g::DISK);
                 f.gap(6.0);
                 return f.text(&bytes(d.free), 13.0, 600, c.text);
+            }
+            if st.cfg.bar.disk == DiskShows::Lights {
+                f.icon(g::DISK, 15.0, c.dim);
+                return lamps(f, st);
             }
             gauge(f, d.busy, g::DISK);
             d.busy
@@ -864,7 +882,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             let near = if st.cfg.bar.graph == Graph::Normal { 7.0 } else { 5.0 };
             f.icon(g::CPU, 15.0, c.dim);
             f.gap(near);
-            f.sized(&percent(v), "88%", 13.0, 600, c.text);
+            f.sized(&percent(v), &percent(1.0), 13.0, 600, c.text);
             let (cpu, gpu) = cpu_heats(st);
             // Quiet until it is hot.
             let warm = |t: f32| if t > 80.0 { load_color(&c, t / 100.0) } else { c.dim };
@@ -913,16 +931,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                 }
                 DiskShows::Lights => {
                     f.icon(g::DISK, 15.0, c.dim);
-                    for l in &st.lights {
-                        f.gap(8.0);
-                        lamp(f, l);
-                        if l.letter == ' ' {
-                            f.gap(2.0);
-                        } else {
-                            f.gap(4.0);
-                            f.text(&l.letter.to_string(), 12.5, 600, c.dim);
-                        }
-                    }
+                    lamps(f, st);
                 }
             }
         }

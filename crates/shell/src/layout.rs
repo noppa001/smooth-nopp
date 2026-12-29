@@ -409,6 +409,7 @@ mod tests {
     fn the_processor_island_comes_with_work_or_heat() {
         let sh = shared();
         let (mut ctx, mut st) = screen(1920.0, 1080.0);
+        st.cfg.bar.order = vec![Island::Cpu, Island::Pill];
         let mut there = |st: &State| islands(st, &sh, &mut ctx, None).iter().any(|i| i.0 == Island::Cpu);
         assert!(there(&st));
         st.cfg.bar.cpu_percent = 50;
