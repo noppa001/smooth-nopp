@@ -49,7 +49,35 @@ fn shared(folder: &str) -> bool {
     v.len() < 2 || v.len() == 3 && v[1] == "users" || all.contains(v.last().unwrap()) || v[1] == "windows"
 }
 /// "Version" in our languages, without accents and in small letters.
-const VERSION: [&str; 11] = ["version", "versione", "versao", "verze", "verzio", "wersja", "версия", "surum", "版本", "バージョン", "버전"];
+const VERSION: [&str; 27] = [
+    "version",
+    "versione",
+    "versao",
+    "verze",
+    "verzio",
+    "wersja",
+    "версия",
+    "surum",
+    "版本",
+    "バージョン",
+    "버전",
+    "versi",
+    "versio",
+    "versie",
+    "versija",
+    "versioon",
+    "versiune",
+    "versjon",
+    "verzia",
+    "verzija",
+    "razlicica",
+    "εκδοση",
+    "нұсқа",
+    "версія",
+    "संस्करण",
+    "ভার্সন",
+    "เวอร์ชัน",
+];
 /// The name without what changes from version to version: `7-Zip 24.08 (x64)` → `7-zip`.
 fn plain(name: &str) -> String {
     let (mut s, mut depth) = (String::new(), 0);
