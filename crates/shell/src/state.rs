@@ -509,8 +509,6 @@ pub enum Act {
     ToggleAccentWheel,
     /// Pressed on the inline Accent HSV colour wheel.
     AccentWheel,
-    /// Runs Free up RAM + Clear Standby RAM.
-    CleanMemory,
     Quit,
     RestartExplorer,
 }
@@ -956,8 +954,6 @@ pub struct State {
     pub accent_open: bool,
     /// Temporarily force Blur material (without changing saved settings) during fullscreen/games.
     pub force_blur: bool,
-    /// True while a background RAM + standby cleanup pass is running.
-    pub cleaning_memory: bool,
     /// This is the copy that `--install` made.
     pub installed: bool,
     /// How far the settings were moved from the middle of the screen.
@@ -1168,7 +1164,6 @@ impl State {
             glass_open: false,
             accent_open: false,
             force_blur: false,
-            cleaning_memory: false,
             installed: false,
             settings_at: (0.0, 0.0),
         }

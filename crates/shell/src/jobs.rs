@@ -70,7 +70,6 @@ pub enum Msg {
     Numbers(os::badges::Numbers),
     Windows(os::wins::Change),
     Stats(os::stats::Stats, Option<Vec<os::stats::Process>>, Option<os::gpu::Card>, Option<Vec<os::stats::NetApp>>),
-    MemoryCleaned(os::stats::CleanedMemory),
     /// The lights of the drives, and whether one was busy enough lately for the island to show.
     Lights(Vec<os::stats::Light>, bool),
     Copied(Copied),
@@ -1657,13 +1656,6 @@ fn antigravity(exe: &std::path::Path) -> Option<Plan> {
     plan
 }
 
-/// Runs both Free up RAM and Clear Standby RAM on a worker thread.
-pub fn clean_memory(link: &Link) {
-    let link = link.clone();
-    thread("mem-clean", move || {
-        link.send(Msg::MemoryCleaned(os::stats::clean_memory()));
-    });
-}
 
 /// Custom metric widgets. At most twelve small JSON documents, each capped
 /// at a megabyte, read only while their island is on the bar or open.

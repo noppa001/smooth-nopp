@@ -6,7 +6,6 @@ use crate::ui::*;
 use smooth_core::config::*;
 use smooth_core::date::minutes;
 use smooth_core::i18n::{english, percent, plural, tr};
-use smooth_core::release::Version;
 use smooth_core::search::mentions;
 use smooth_core::stash::Stash;
 use smooth_core::tasks::Aside;
@@ -1446,7 +1445,7 @@ fn about(l: &mut List) {
     let cfg = &st.cfg;
     l.section(smooth_core::APP);
     let u = &st.update;
-    let title = format!("{} {}", tr("Version"), Version::own());
+    let title = format!("{} {}", tr("Version"), env!("CARGO_PKG_VERSION"));
     let last = || u.looked.map_or(String::new(), |t| tr("looked at {}").replace("{}", &st.clock(minutes(t))));
     match (&u.stage, u.newer()) {
         (Stage::Fetching(_) | Stage::Ready, _) => drop(l.row(&title, tr("Fetching the new version"), 0.0)),
@@ -1456,7 +1455,7 @@ fn about(l: &mut List) {
         (Stage::Rest, None) if u.looked.is_some() => l.button(&title, &format!("{} · {}", tr("This is the newest version"), last()), tr("Look again"), Act::LookForUpdate),
         (Stage::Rest, None) => l.button(&title, "", tr("Look for a new one"), Act::LookForUpdate),
     }
-    l.toggle(tr("Look for new versions"), tr("Asks GitHub a few times a day; nothing is installed by itself"), cfg.general.updates, |c| c.general.updates ^= true);
+    l.toggle(tr("Look for new versions"), "Your own build. Installing one from here puts Smooth Light in its place, without your extras", cfg.general.updates, |c| c.general.updates ^= true);
     l.note(tr("Free software under the GPL 3.0 licence. An independent project, not connected with Microsoft."));
     l.button(tr("Quit"), tr("The Windows taskbar comes back at once"), tr("Quit"), Act::Quit);
 }

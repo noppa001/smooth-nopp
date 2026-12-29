@@ -719,13 +719,6 @@ impl App {
                 self.tray_icon(i, at, if again { tray::Click::Double } else { tray::Click::Left });
             }
             Act::TrayMenu(i) => self.tray_icon(i, at, tray::Click::Right),
-            Act::CleanMemory => {
-                if !self.st.cleaning_memory {
-                    self.st.cleaning_memory = true;
-                    self.dirty |= topic::STATS;
-                    jobs::clean_memory(&self.link);
-                }
-            }
 
             Act::Wallpaper(p) => {
                 if smooth_core::wallpaper_engine::is_project(&p) && smooth_platform::wallpaper_engine::is_elevated_mismatch() {

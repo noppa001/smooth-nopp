@@ -181,11 +181,7 @@ pub fn draw(ui: &mut Ui, w: &What) {
             let v = if s.mem_total > 0 { s.mem_used as f32 / s.mem_total as f32 } else { 0.0 };
             title(ui, &mut a, tr("Memory"), &format!("{} / {}", bytes(s.mem_used), bytes(s.mem_total)));
             big(ui, &mut a, v, tr("in use"));
-            let foot = a.cut_bottom(34.0);
-            a.cut_bottom(10.0);
             top(ui, a, By::Memory);
-            let label = if st.cleaning_memory { "Cleaning…" } else { "Clean memory" };
-            ui.button(foot, Some(g::MEMORY), label, Kind::Normal, if st.cleaning_memory { Act::None } else { Act::CleanMemory });
         }
         Island::Gpu => {
             a.cut_top(TABS);

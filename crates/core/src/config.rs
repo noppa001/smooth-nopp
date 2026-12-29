@@ -1268,7 +1268,7 @@ impl Default for General {
             clock: Clock::Auto,
             week_starts_monday: true,
             welcomed: false,
-            updates: true,
+            updates: false,
             renewed: true,
         }
     }
@@ -1368,7 +1368,7 @@ impl Default for Bar {
             previews: Previews::Always,
             peek: false,
             disk: DiskShows::Free,
-            bits: true,
+            bits: false,
             desktops: Desks::Dots,
             scrolling: Scrolling::Volume,
             graph: Graph::Normal,
@@ -1443,7 +1443,7 @@ impl Default for SearchCfg {
             engine: Engine::Google,
             own: String::new(),
             files: true,
-            everything: false,
+            everything: true,
             windows_start: false,
             start_at: StartAt::Button,
             start_size: StartSize::Normal,
@@ -1586,7 +1586,7 @@ impl Config {
             c.bar.stats_together &= b.get("stats_together").is_some();
             // Up to light.7 it was a switch: above the button, or in the pill.
             if t.get("search").is_none_or(|s| s.get("start_at").is_none()) {
-                let at_logo = b.get("start_at_logo").and_then(|v| v.as_bool()) == Some(true);
+                let at_logo = b.get("start_at_logo").and_then(|v| v.as_bool()) != Some(false);
                 c.search.start_at = if at_logo { StartAt::Button } else { StartAt::Pill };
             }
         }

@@ -569,6 +569,11 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         "menu-rest" => What::Menu(Menu::AtRest),
         "menu-desktops" => What::Menu(Menu::Desktops),
         "menu-reset" => What::Menu(Menu::Reset(Page::Look)),
+        "linking" => {
+            let d = st.net.devices.iter().find(|d| d.audio).map_or(0, |d| d.container);
+            (st.net.asked, st.spin) = (vec![os::net::Asked { device: d, connect: true, failed: false }], 0.1);
+            What::Quick(Quick::Bluetooth)
+        }
         "menu-level" => What::Menu(Menu::Level(smooth_core::config::Level::Disk)),
         "menu-uninstall" => What::Menu(Menu::Uninstall("Notes".into())),
         "tip-game" => What::Tip(

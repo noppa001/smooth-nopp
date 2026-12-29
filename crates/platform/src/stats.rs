@@ -6,10 +6,8 @@ use windows::core::*;
 use windows::Win32::Foundation::*;
 use windows::Win32::NetworkManagement::IpHelper::*;
 use windows::Win32::Storage::FileSystem::*;
-use windows::Win32::System::Diagnostics::ToolHelp::*;
 use windows::Win32::System::Ioctl::*;
 use windows::Win32::System::Performance::*;
-use windows::Win32::System::ProcessStatus::K32EmptyWorkingSet;
 use windows::Win32::System::SystemInformation::*;
 use windows::Win32::System::Threading::*;
 use windows::Win32::System::IO::DeviceIoControl;
@@ -663,106 +661,6 @@ pub fn disks() -> Vec<Disk> {
             (total > 0).then(|| Disk { letter, label: crate::util::text(&b), free, total, busy: 0.0 })
         })
         .collect()
-}
-
-/// Result of a memory optimization pass.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct CleanedMemory {
-    pub freed: u64,
-    pub mem_used: u64,
-    pub mem_total: u64,
-}
-
-const SYSTEM_MEMORY_LIST_INFORMATION: u32 = 80;
-const MEMORY_EMPTY_WORKING_SETS: u32 = 2;
-const MEMORY_FLUSH_MODIFIED_LIST: u32 = 3;
-const MEMORY_PURGE_STANDBY_LIST: u32 = 4;
-const MEMORY_PURGE_LOW_PRIORITY_STANDBY_LIST: u32 = 5;
-
-type NtSetSystemInformationFn = unsafe extern "system" fn(u32, *const std::ffi::c_void, u32) -> i32;
-
-unsafe fn enable_privilege(name: PCWSTR) {
-    use windows::Win32::Security::{AdjustTokenPrivileges, LookupPrivilegeValueW, SE_PRIVILEGE_ENABLED, TOKEN_ADJUST_PRIVILEGES, TOKEN_PRIVILEGES, TOKEN_QUERY};
-    unsafe {
-        let mut token = HANDLE::default();
-        if OpenProcessToken(GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY, &mut token).is_err() {
-            return;
-        }
-        let mut luid = LUID::default();
-        if LookupPrivilegeValueW(None, name, &mut luid).is_ok() {
-            let mut tp = TOKEN_PRIVILEGES { PrivilegeCount: 1, ..Default::default() };
-            tp.Privileges[0].Luid = luid;
-            tp.Privileges[0].Attributes = SE_PRIVILEGE_ENABLED;
-            let _ = AdjustTokenPrivileges(token, false, Some(&tp), 0, None, None);
-        }
-        let _ = CloseHandle(token);
-    }
-}
-
-unsafe fn memory_list_command(nt: Option<NtSetSystemInformationFn>, cmd: u32) {
-    if let Some(f) = nt {
-        unsafe {
-            let _ = f(SYSTEM_MEMORY_LIST_INFORMATION, &cmd as *const u32 as *const std::ffi::c_void, size_of::<u32>() as u32);
-        }
-    }
-}
-
-unsafe fn trim_process_working_sets() {
-    unsafe {
-        let me = GetCurrentProcessId();
-        let Ok(snap) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else { return };
-        let mut pe = PROCESSENTRY32W { dwSize: size_of::<PROCESSENTRY32W>() as u32, ..Default::default() };
-        if Process32FirstW(snap, &mut pe).is_ok() {
-            loop {
-                let pid = pe.th32ProcessID;
-                if pid != 0 && pid != 4 && pid != me {
-                    let proc = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SET_QUOTA, false, pid).or_else(|_| OpenProcess(PROCESS_SET_QUOTA, false, pid));
-                    if let Ok(h) = proc {
-                        let _ = K32EmptyWorkingSet(h);
-                        let _ = CloseHandle(h);
-                    }
-                }
-                if Process32NextW(snap, &mut pe).is_err() {
-                    break;
-                }
-            }
-        }
-        let _ = CloseHandle(snap);
-        let _ = K32EmptyWorkingSet(GetCurrentProcess());
-    }
-}
-
-/// Runs both **Free up RAM** (empty system & process working sets) and **Clear Standby RAM**
-/// (flush modified list, purge low-priority & full standby lists, reset system file cache).
-/// Adapted from MemoryOptimizer (`sarasen33pl-bit/MemoryOptimizer`, MIT).
-pub fn clean_memory() -> CleanedMemory {
-    use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
-    use windows::Win32::System::Memory::SetSystemFileCacheSize;
-    unsafe {
-        let query = || {
-            let mut m = MEMORYSTATUSEX { dwLength: size_of::<MEMORYSTATUSEX>() as u32, ..Default::default() };
-            let _ = GlobalMemoryStatusEx(&mut m);
-            (m.ullAvailPhys, m.ullTotalPhys)
-        };
-        let (avail_before, _) = query();
-        for priv_name in [w!("SeProfileSingleProcessPrivilege"), w!("SeIncreaseQuotaPrivilege"), w!("SeDebugPrivilege")] {
-            enable_privilege(priv_name);
-        }
-        let nt: Option<NtSetSystemInformationFn> = GetModuleHandleW(w!("ntdll.dll")).ok().and_then(|m| {
-            let p = GetProcAddress(m, s!("NtSetSystemInformation"))?;
-            Some(std::mem::transmute::<unsafe extern "system" fn() -> isize, NtSetSystemInformationFn>(p))
-        });
-        // 1. Free up RAM: empty system & process working sets.
-        memory_list_command(nt, MEMORY_EMPTY_WORKING_SETS);
-        trim_process_working_sets();
-        // 2. Clear Standby RAM: flush modified list, purge standby lists, flush file cache.
-        memory_list_command(nt, MEMORY_FLUSH_MODIFIED_LIST);
-        memory_list_command(nt, MEMORY_PURGE_LOW_PRIORITY_STANDBY_LIST);
-        memory_list_command(nt, MEMORY_PURGE_STANDBY_LIST);
-        let _ = SetSystemFileCacheSize(usize::MAX, usize::MAX, 0);
-        let (avail_after, total_after) = query();
-        CleanedMemory { freed: avail_after.saturating_sub(avail_before), mem_used: total_after.saturating_sub(avail_after), mem_total: total_after }
-    }
 }
 
 #[cfg(test)]
