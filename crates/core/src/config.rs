@@ -612,6 +612,8 @@ pub struct Bar {
     pub stats_together: bool,
     /// Open panels beside the bar without moving its islands.
     pub floating_panels: bool,
+    /// The settings stay open behind a panel that is opened from the bar.
+    pub keep_settings: bool,
     pub hide: Hide,
     /// Darkens the empty space along the bar when a window is maximized (0.0 – 1.0).
     pub maximized_shade: f32,
@@ -1340,6 +1342,7 @@ impl Default for Bar {
             main_only: vec![],
             stats_together: true,
             floating_panels: false,
+            keep_settings: true,
             hide: Hide::Covered,
             maximized_shade: 0.0,
             edge_glow: true,

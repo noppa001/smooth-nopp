@@ -711,6 +711,10 @@ impl App {
         if opened.is_some_and(|(from, when)| clicked_again(from, self.pointer(), when.elapsed(), spot.is_none())) {
             return self.close(true);
         }
+        // A click on the settings behind a panel closes that and is about them.
+        if self.shown.under.is_some() && self.shown.menu.is_none() && matches!(hit, Some((Slot::Sheet, _))) && matches!(self.screens[n].surface(Slot::Sheet).map(|s| &s.what), Some(What::Settings(_))) {
+            self.close(false);
+        }
         // Dismiss only the top layer. The click must not launch an app behind the folder.
         if self.shown.menu.is_none() && self.st.start_folder.is_some() && !matches!(hit, Some((Slot::Sheet, _))) {
             return self.show_folder(None);

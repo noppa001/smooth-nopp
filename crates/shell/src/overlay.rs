@@ -145,6 +145,21 @@ fn pin(desk: &ContainerVisual, edge: Edge, h: i32) -> Result<()> {
     desk.SetOffset(Vector3 { X: 0.0, Y: y, Z: 0.0 })
 }
 
+/// Bring the settings behind the bar and its panels, or back in front of them.
+fn sink(sheet: &Option<Surface>, (front, behind): (&ContainerVisual, &ContainerVisual), sunk: &mut bool, sinks: bool) -> Result<()> {
+    let Some(s) = sheet else {
+        *sunk = false;
+        return Ok(());
+    };
+    if *sunk != sinks {
+        let (from, to) = if sinks { (front, behind) } else { (behind, front) };
+        from.Children()?.Remove(&s.glass.root)?;
+        to.Children()?.InsertAtTop(&s.glass.root)?;
+        *sunk = sinks;
+    }
+    Ok(())
+}
+
 /// How much of the bar a screen shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Side {
@@ -190,6 +205,8 @@ impl Side {
 #[derive(Default, Clone)]
 pub struct Shown {
     pub panel: Option<Panel>,
+    /// The settings, while another panel is open in front of them.
+    pub under: Option<Panel>,
     pub menu: Option<Panel>,
     pub tip: Option<Panel>,
     /// The colour preview outlives hover and the bar itself.
@@ -256,6 +273,9 @@ pub struct Overlay {
     shade_opacity: f32,
     bars: ContainerVisual,
     panels: ContainerVisual,
+    /// Below the bar, for the settings while another panel is open.
+    behind: ContainerVisual,
+    sunk: bool,
     touch: Touch,
     style: GlassStyle,
     wall: Option<Layer>,
@@ -330,7 +350,7 @@ impl Overlay {
         let desk = c.CreateContainerVisual()?;
         root.Children()?.InsertAtTop(&desk)?;
         pin(&desk, st.cfg.bar.edge, m.h)?;
-        let (bars, panels) = (c.CreateContainerVisual()?, c.CreateContainerVisual()?);
+        let (bars, panels, behind) = (c.CreateContainerVisual()?, c.CreateContainerVisual()?, c.CreateContainerVisual()?);
         let shade = c.CreateSpriteVisual()?;
         let strip_h = (layout::strip(st) * scale).round();
         let shade_y = if st.cfg.bar.edge == Edge::Bottom { m.h as f32 - strip_h } else { 0.0 };
@@ -345,6 +365,7 @@ impl Overlay {
         feeler.SetSize(Vector2 { X: 1.0, Y: 1.0 })?;
         desk.Children()?.InsertAtTop(&feeler)?;
         desk.Children()?.InsertAtTop(&touch.visual)?;
+        desk.Children()?.InsertAtTop(&behind)?;
         desk.Children()?.InsertAtTop(&bars)?;
         desk.Children()?.InsertAtTop(&panels)?;
         let o = Overlay {
@@ -368,6 +389,8 @@ impl Overlay {
             filled: false,
             bars,
             panels,
+            behind,
+            sunk: false,
             touch,
             style: GlassStyle::new(
                 gfx,
@@ -814,7 +837,7 @@ impl Overlay {
     pub fn refresh(&mut self, st: &State, motion: Motion, shown: &Shown, dirty: u64) -> Result<()> {
         let sh = self.gfx.shared.clone();
         let mine = |p: &Option<Panel>| p.clone().filter(|p| p.monitor == self.m.id);
-        let (panel, menu, tip) = (mine(&shown.panel), mine(&shown.menu), mine(&shown.picker).or_else(|| mine(&shown.tip)));
+        let (panel, under, menu, tip) = (mine(&shown.panel), mine(&shown.under), mine(&shown.menu), mine(&shown.picker).or_else(|| mine(&shown.tip)));
         let card = self.card(st).map(|c| Panel { what: What::Note, monitor: self.m.id, from: layout::corner(st, self.ctx, c, views::size(st, &sh, self.ctx, &What::Note)), at: None });
         // Where its island is not on the bar at all, a panel floats.
         let owner = |p: &Panel| grows_from(st, p).filter(|i| st.cfg.bar.zone(*i).is_some());
@@ -1032,6 +1055,9 @@ impl Overlay {
                 folder_icon = parent.and_then(|s| s.folder_icon(*id, self.scale));
             }
         }
+        let sinks = sheet.is_none() && under.is_some();
+        let sheet = sheet.or(under);
+        note(sink(&self.sheet, (&self.panels, &self.behind), &mut self.sunk, sinks));
         let popover = floating(&panel, false);
         let grows = if popover.as_ref().is_some_and(|p| is_centred(&p.what)) { (0.5, 0.5) } else { edge };
         let slots = [
@@ -1121,6 +1147,8 @@ impl Overlay {
                 (None, None) => {}
             }
         }
+        // It may just have been made, on a screen that was built again.
+        note(sink(&self.sheet, (&self.panels, &self.behind), &mut self.sunk, sinks));
         note(self.sync_notif_island(st, motion, dirty));
         note(self.haul(st, motion, shown.cargo.as_ref(), dirty));
         if self.cargo.is_none() {
@@ -1429,7 +1457,7 @@ impl Overlay {
     }
     /// A panel that changes its size may still be too small for its pictures, or already for those from before.
     fn cut_pictures(&mut self, now: Instant) -> bool {
-        let alone = self.sheet.is_none() && self.cargo.is_none();
+        let alone = self.sheet.as_ref().is_none_or(|s| matches!(s.what, What::Settings(_))) && self.cargo.is_none();
         let within = self.pop.as_ref().filter(|s| alone && !s.page.out.thumbs.is_empty()).map(|s| {
             let g = if s.glass.settled(now) { s.glass.target() } else { s.glass.shape(now) };
             (g.rect, g.radius)
@@ -1616,11 +1644,12 @@ impl Overlay {
     }
     /// What is at a point, from the top layer down.
     pub fn hit(&self, st: &State, x: f32, y: f32) -> Option<(Slot, Option<Place>)> {
-        let mut slots = vec![Slot::Menu, Slot::Sheet, Slot::Pop, Slot::Note];
+        let mut slots = if self.sunk { vec![Slot::Menu, Slot::Pop, Slot::Note] } else { vec![Slot::Menu, Slot::Sheet, Slot::Pop, Slot::Note] };
         slots.extend((0..self.notif_islands.len()).map(Slot::Island));
         // An open panel covers its neighbours.
         let (open, rest): (Vec<_>, Vec<_>) = self.bar.iter().filter(|b| self.side.shows(b.0)).partition(|b| !matches!(b.1.what, What::Island(_)));
         slots.extend(open.into_iter().chain(rest).map(|b| Slot::Bar(b.0)));
+        slots.extend(self.sunk.then_some(Slot::Sheet));
         slots.into_iter().find_map(|s| {
             let f = self.surface(s)?;
             let below = || {

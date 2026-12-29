@@ -3,6 +3,11 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## 0.7.0-light.9+v12.1
+
+- The settings stay open behind the pill, Start and the other panels, and are there again when those are closed. A click on them brings them
+  forward. Settings, Bar, "Keep Settings open".
+
 ## 0.7.0-light.9+v12
 
 A build of one's own: Smooth Light 0.6.1-light.9 by RuslanAdyghe, with the changes of Smooth 0.7.0 that fit to it, and these:

@@ -379,6 +379,8 @@ pub struct App {
     fading: Option<Instant>,
     /// Since when things turn.
     spun: Instant,
+    /// Whether the settings had the keyboard when another panel came in front of them.
+    under_focus: bool,
     used: (String, i64),
     /// The last notification shown, and when.
     said: (String, Instant),
@@ -589,6 +591,7 @@ impl App {
             watching: None,
             fading: None,
             spun: Instant::now(),
+            under_focus: false,
             used: (String::new(), util::now()),
             said: (String::new(), Instant::now()),
             failed: 0,
@@ -3213,6 +3216,11 @@ impl App {
             self.leave_to_game();
         }
         // The settings stay open next to other windows, but not on top of a video.
+        if self.shown.under.as_ref().is_some_and(|p| wins::fullscreen(front) == Some(p.monitor)) {
+            self.shown.under = None;
+            self.st.only = None;
+            self.dirty |= topic::VIEW;
+        }
         if self.shown.panel.as_ref().is_some_and(|p| matches!(p.what, What::Settings(_)) && wins::fullscreen(front) == Some(p.monitor)) {
             self.close(false);
         }
@@ -3246,7 +3254,7 @@ impl App {
                 away,
                 revealed: self.revealed == Some(id),
                 used: panel == Some(false) && !shot || panel.is_none() && menu,
-                middle: panel == Some(true) || cargo || island || s.card(&self.st).is_some() || self.shown.picker.as_ref().is_some_and(|p| p.monitor == id),
+                middle: panel == Some(true) || self.shown.under.as_ref().is_some_and(|p| p.monitor == id) || cargo || island || s.card(&self.st).is_some() || self.shown.picker.as_ref().is_some_and(|p| p.monitor == id),
                 news: pointed || shot || self.news(id, full),
             });
             if s.side != side {
@@ -3412,6 +3420,13 @@ impl App {
         });
         let fresh = self.panel() != Some(&what);
         let was = std::mem::take(&mut self.soft);
+        if matches!(what, What::Settings(_) | What::Welcome(_)) || !self.st.cfg.bar.keep_settings {
+            self.shown.under = None;
+        } else if matches!(self.panel(), Some(What::Settings(_))) {
+            let typing = self.shown.panel.as_ref().and_then(|p| self.screen(p.monitor)).is_some_and(|s| s.input == wins::foreground());
+            self.under_focus = typing;
+            self.shown.under = self.shown.panel.take();
+        }
         self.shown.panel = Some(Panel { what: what.clone(), monitor, from: from.unwrap_or(rect(0.0, 0.0, 0.0, 0.0)), at });
         self.cover();
         // Before the keyboard: a hidden window cannot have it.
@@ -3606,7 +3621,11 @@ impl App {
         self.set_field(None);
         self.st.start_folder = None;
         self.forget_password();
-        self.st.only = None;
+        // The settings that were behind it are what is open now.
+        let under = self.shown.under.take();
+        if under.is_none() {
+            self.st.only = None;
+        }
         if matches!(p.what, What::Welcome(_)) && !self.st.cfg.general.welcomed {
             self.set(|c| c.general.welcomed = true);
         }
@@ -3616,6 +3635,15 @@ impl App {
         self.switch_cursor = None;
         self.dirty |= topic::VIEW;
         self.later(Tick::Trim, 5000);
+        if let Some(u) = under {
+            self.st.monitor = u.monitor;
+            self.shown.panel = Some(u);
+            // Whoever had the keyboard before them gets it when they are closed, too.
+            if back && !std::mem::take(&mut self.under_focus) {
+                self.hand_back();
+            }
+            return self.leave_to_game();
+        }
         if back {
             self.hand_back();
         }
