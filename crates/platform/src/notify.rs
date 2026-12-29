@@ -12,9 +12,6 @@ use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
 use std::sync::Mutex;
 use std::time::{Duration, Instant, SystemTime};
 use windows::core::*;
-use windows::Win32::Foundation::WAIT_OBJECT_0;
-use windows::Win32::Storage::FileSystem::*;
-use windows::Win32::System::Threading::{WaitForSingleObject, INFINITE};
 use windows::UI::Notifications::Management::*;
 use windows::UI::Notifications::*;
 
@@ -59,8 +56,6 @@ pub enum Cmd {
     Expect,
     Remove(u32),
     Clear,
-    /// Something may have been written.
-    Changed,
     /// The end of it. Without this it goes on, even when nobody can ask for anything any more.
     Stop,
 }
@@ -185,35 +180,9 @@ fn still_gone(gone: &mut Gone, present: &[(u32, i64)]) {
     }
 }
 
-/// Windows tells when something is written to the folder of the list, so nobody has to go and see. If it does not, this
-/// is a clock.
-pub(crate) fn watch(tx: Sender<Cmd>) {
-    crate::util::thread("notifications-watch", move || unsafe {
-        let what = FILE_NOTIFY_CHANGE_LAST_WRITE | FILE_NOTIFY_CHANGE_SIZE | FILE_NOTIFY_CHANGE_FILE_NAME;
-        let mut h = database().and_then(|p| FindFirstChangeNotificationW(&HSTRING::from(p.parent()?.as_os_str()), false, what).ok());
-        loop {
-            let told = h.is_some_and(|h| WaitForSingleObject(h, INFINITE) == WAIT_OBJECT_0 && FindNextChangeNotification(h).is_ok());
-            if tx.send(Cmd::Changed).is_err() {
-                break;
-            }
-            if !told {
-                if let Some(h) = h.take() {
-                    let _ = FindCloseChangeNotification(h);
-                }
-            }
-            // One notification is dozens of writes within a second.
-            std::thread::sleep(if told { Duration::from_millis(250) } else { TURN });
-        }
-        if let Some(h) = h {
-            let _ = FindCloseChangeNotification(h);
-        }
-    });
-}
-
 pub fn start(post: Post<Event>) -> Sender<Cmd> {
     let (tx, rx) = channel();
     let _ = tx.send(Cmd::Look);
-    watch(tx.clone());
     crate::util::thread("notifications", move || {
         let Ok(l) = UserNotificationListener::Current() else { return post(Event::Denied) };
         let allowed = |s: Result<UserNotificationListenerAccessStatus>| s.is_ok_and(|s| s == UserNotificationListenerAccessStatus::Allowed);
@@ -253,7 +222,7 @@ pub fn start(post: Post<Event>) -> Sender<Cmd> {
                     hurry = Some(Instant::now() + Duration::from_secs(3));
                     looks.again();
                 }
-                Ok(Cmd::Changed) | Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Timeout) => {}
                 Ok(Cmd::Stop) | Err(_) => break,
             }
             if gone != written && store::save(&gone_file(), &gone).is_ok() {

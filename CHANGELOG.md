@@ -3,6 +3,10 @@
 Only what is different from the original. For everything else see the
 [changes of Smooth](https://github.com/fursonek/smooth/blob/main/CHANGELOG.md).
 
+## Unreleased
+
+- The fixes for notifications of Smooth 0.7.1. Ours already had most of them; new is that the numbers on Store apps no longer come late.
+
 ## 0.7.0-nopp.1
 
 - CPU and GPU temperature, and GPU load, inside the processor island. They can hide until there is work.

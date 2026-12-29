@@ -18,8 +18,8 @@ Smooth 0.7.0 that fitted, plus ours. `git remote add original https://github.com
 `git remote add light https://github.com/RuslanAdyghe/smooth-liquid-glass` to compare.
 
 Missing from 0.7.0, because they clashed: the bar upright at the left or right, languages from right to left, ejecting drives, recent files
-in the menu of an app, the encrypted clipboard list, some of the AI limits. Missing from 0.7.1: its two fixes for notifications
-(e5fe98ae, ffea01f3). Smooth Light usually takes over the original within days, so merging that is often easier.
+in the menu of an app, the encrypted clipboard list, some of the AI limits. 0.7.1 is all in: its two fixes for notifications
+(e5fe98ae, ffea01f3) were mostly here already, in the form of Smooth Light (`notify.rs`: `TURN`, `click`; `toast.rs`: `words`). Smooth Light usually takes over the original within days, so merging that is often easier.
 
 ## What is ours
 
