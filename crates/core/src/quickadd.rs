@@ -303,7 +303,10 @@ fn date_at(say: Say, low: &[String], at: usize, today: Date, sure: bool) -> Opti
         let (m, n, _) = month_at(say, low, from, false).filter(|_| at == 0 || low[at - 1] != "the")?;
         let word = low.get(from + n)?;
         let (d, th) = day_number(say, word)?;
-        let end = from + n + 1;
+        // In Lithuanian what stands behind the number is a word of its own: gegužės 3 d.
+        let apart = |w: &&'static Words| w.month_first && w.ordinals.iter().any(|o| low.get(from + n + 1).is_some_and(|x| x == o));
+        let own = say.iter().any(apart);
+        let (th, end) = (th || own, from + n + 1 + own as usize);
         // "May 5 pm" is an hour, but "1월 5일 오후 3시" is a day with one behind it.
         let hour = [phrase(say, |w| &w.am, low, end), phrase(say, |w| &w.pm, low, end)].iter().any(Option::is_some);
         if !th && hour && time_at(say, low, end).is_none() {
@@ -893,6 +896,10 @@ mod tests {
             ("sl", "Kosilo v soboto ob 12:30", "Kosilo", 2, Some(750)),
             ("sl", "Film nocoj ob 8", "Film", 0, Some(1200)),
             ("sl", "Zobar 3. maja", "Zobar", 130, None),
+            ("lt", "Odontologas rytoj 15:30", "Odontologas", 1, Some(930)),
+            ("lt", "Pietūs šeštadienį 12 val.", "Pietūs", 2, Some(720)),
+            ("lt", "Filmas šiandien vakare 8:30", "Filmas", 0, Some(1230)),
+            ("lt", "Odontologas gegužės 3 d.", "Odontologas", 130, None),
         ];
         let wrong = all.iter().filter_map(|(code, text, title, ahead, time)| {
             let e = read(&say(&["en", code]), text, t, t)?;
