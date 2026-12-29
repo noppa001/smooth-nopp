@@ -1154,6 +1154,7 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
             s.detail = match (far, &badge) {
                 (Some(p), _) => p,
                 (_, Some(Badge::Number(n))) => n.clone(),
+                _ if alert => tr("Wants your attention").into(),
                 _ => String::new(),
             };
             let draw = match st.app_icon(&t.id) {
