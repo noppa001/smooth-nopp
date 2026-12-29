@@ -10,6 +10,7 @@
 @days_short = T2|T3|T4|T5|T6|T7|CN
 @units = ngày|h|p|s
 @add_today = hôm nay
+@add_tonight = tối nay
 @add_tomorrow = ngày mai, mai
 @add_after_tomorrow = ngày kia, ngày mốt
 @add_days = thứ hai, thứ 2, t2 | thứ ba, thứ 3, t3 | thứ tư, thứ 4, t4 | thứ năm, thứ 5, t5 | thứ sáu, thứ 6, t6 | thứ bảy, thứ 7, t7 | chủ nhật, cn

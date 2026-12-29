@@ -8,6 +8,7 @@
 @days_short = Mo|Di|Mi|Do|Fr|Sa|So
 @units = d|h|m|s
 @add_today = heute
+@add_tonight = heute abend
 @add_tomorrow = morgen
 @add_after_tomorrow = übermorgen, uebermorgen
 @add_days = montag, mo | dienstag, di | mittwoch, mi | donnerstag, do | freitag, fr | samstag, sonnabend, sa | sonntag, so

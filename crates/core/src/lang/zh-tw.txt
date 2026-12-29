@@ -12,6 +12,7 @@
 @units = 天|小時|分|秒
 @add_spaces = no
 @add_today = 今天, 今日
+@add_tonight = 今晚
 @add_tomorrow = 明天, 明日
 @add_after_tomorrow = 後天
 @add_days = 星期一, 週一, 禮拜一 | 星期二, 週二, 禮拜二 | 星期三, 週三, 禮拜三 | 星期四, 週四, 禮拜四 | 星期五, 週五, 禮拜五 | 星期六, 週六, 禮拜六 | 星期日, 星期天, 週日, 禮拜日, 禮拜天

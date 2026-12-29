@@ -10,6 +10,7 @@
 @days_short = lun|mar|mié|jue|vie|sáb|dom
 @units = d|h|m|s
 @add_today = hoy
+@add_tonight = esta noche
 @add_tomorrow = mañana
 @add_after_tomorrow = pasado mañana
 @add_days = lunes, lun | martes, mar | miércoles, miercoles, mié | jueves, jue | viernes, vie | sábado, sabado, sáb | domingo, dom

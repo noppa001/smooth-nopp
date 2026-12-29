@@ -38,6 +38,11 @@ fn ends_with(say: Say, of: Of, low: &[String]) -> usize {
     say.iter().flat_map(|w| of(w)).filter_map(|p| fits(p)).max().unwrap_or(0)
 }
 
+/// Words for the evening of today begin here: "tonight", "heute Abend".
+fn evening(say: Say, low: &[String], at: usize) -> bool {
+    phrase(say, |w| &w.tonight, low, at).is_some()
+}
+
 /// `15:30`, `3pm`, `15h30`, `下午3点半`.
 struct Time {
     h: i64,
@@ -138,7 +143,7 @@ fn time_at(say: Say, low: &[String], at: usize) -> Option<(i64, usize, bool)> {
     t.dotted &= t.pm.is_none();
     (t.sure || t.pm.is_some()).then_some(())?;
     // "Movie tonight at 8:30". The same hours as in `plain_hour`.
-    if t.pm.is_none() && (5..=11).contains(&t.h) && low.iter().any(|w| has(say, |s| &s.tonight, w)) {
+    if t.pm.is_none() && (5..=11).contains(&t.h) && (0..low.len()).any(|i| evening(say, low, i)) {
         t.pm = Some(true);
     }
     i += low.get(i).is_some_and(|w| has(say, |w| &w.endings, w)) as usize;
@@ -173,9 +178,8 @@ fn plain_hour(say: Say, low: &[String], at: usize, beside_day: bool, today: Date
     }
     let digits = word.trim_end_matches('.');
     let h: i64 = digits.parse().ok().filter(|_| number(digits))?;
-    let evening = |i: usize| low.get(i).is_some_and(|x| has(say, |w| &w.tonight, x));
     let h = match h {
-        5..=11 if beside_day && evening(at - 1) || evening(next) && before_day() => h + 12,
+        5..=11 if beside_day && ends_with(say, |w| &w.tonight, &low[..at]) > 0 || evening(say, low, next) && before_day() => h + 12,
         // Nobody means the middle of the night without saying so.
         1..=6 if !word.starts_with('0') && !hours => h + 12,
         _ => h,
@@ -334,7 +338,7 @@ fn weekday_at(say: Say, low: &[String], at: usize, day: Date) -> Option<usize> {
 }
 /// A day that begins at this word, how many words it takes, and whether it is a date. No day: see `date_at`.
 fn day_at(say: Say, low: &[String], at: usize, today: Date) -> Option<(Option<Date>, usize, bool)> {
-    let near: [(Of, i64); 3] = [(|w| &w.today, 0), (|w| &w.tomorrow, 1), (|w| &w.after_tomorrow, 2)];
+    let near: [(Of, i64); 4] = [(|w| &w.today, 0), (|w| &w.tonight, 0), (|w| &w.tomorrow, 1), (|w| &w.after_tomorrow, 2)];
     let near = near.into_iter().filter_map(|(of, days)| Some((Some(today.add(days)), phrase(say, of, low, at)?, false)));
     let days: [Of; 7] = [|w| &w.days[0], |w| &w.days[1], |w| &w.days[2], |w| &w.days[3], |w| &w.days[4], |w| &w.days[5], |w| &w.days[6]];
     let named = days.into_iter().enumerate().filter_map(|(wd, of)| {
@@ -364,7 +368,7 @@ fn apart(w: &'static Words, part: &str) -> String {
     let mut rest = part;
     let half = |t: &str| w.am.iter().chain(&w.pm).filter(|h| t.starts_with(**h)).map(|h| h.len()).max();
     loop {
-        let days = [&w.today, &w.tomorrow, &w.after_tomorrow].into_iter().chain(&w.days).flatten();
+        let days = [&w.today, &w.tonight, &w.tomorrow, &w.after_tomorrow].into_iter().chain(&w.days).flatten();
         let day = days.filter(|d| rest.starts_with(**d)).map(|d| d.len()).max();
         // The longest one: `1月5日`, `2027年12月24日`.
         let date = || {
@@ -726,7 +730,10 @@ mod tests {
             ("ko", "치과 AM 12:00", "치과", 0, Some(0)),
             ("ja", "PM 3:00 歯医者", "歯医者", 0, Some(900)),
             ("de", "Kino Sa 20 Uhr", "Kino", 2, Some(1200)),
+            ("de", "Film heute Abend um 8:30", "Film", 0, Some(1230)),
             ("de", "Was tun", "Was tun", 0, None),
+            ("ru", "Фильм сегодня вечером в 8:30", "Фильм", 0, Some(1230)),
+            ("pl", "Film dziś wieczorem o 8:30", "Film", 0, Some(1230)),
             ("fr", "Dentiste demain à 15h30", "Dentiste", 1, Some(930)),
             ("fr", "déjeuner 13h", "déjeuner", 0, Some(780)),
             ("fr", "Appeler Luc après-demain", "Appeler Luc", 2, None),
@@ -739,8 +746,10 @@ mod tests {
             ("es", "Dentista mañana a las 15:30", "Dentista", 1, Some(930)),
             ("es", "Dentista pasado mañana a las 9", "Dentista", 2, Some(540)),
             ("es", "Comer el sábado 14:00", "Comer", 2, Some(840)),
+            ("es", "Película esta noche a las 8", "Película", 0, Some(1200)),
             ("es", "Cena a las 9 de la noche", "Cena", 0, Some(1260)),
             ("it", "Dentista domani alle ore 15:30", "Dentista", 1, Some(930)),
+            ("it", "Film stasera alle 8:30", "Film", 0, Some(1230)),
             ("it", "Cena sabato alle 20:00", "Cena", 2, Some(1200)),
             ("pt", "Dentista amanhã às 15h30", "Dentista", 1, Some(930)),
             ("pt", "Ligar depois de amanhã às 9h", "Ligar", 2, Some(540)),
@@ -748,8 +757,10 @@ mod tests {
             ("pt", "A segunda parte", "A segunda parte", 0, None),
             ("pt", "Depois de amanhã, 9h dentista", "dentista", 2, Some(540)),
             ("pt", "Ligar depois de comer", "Ligar depois de comer", 0, None),
+            ("pt", "Filme hoje à noite às 8:30", "Filme", 0, Some(1230)),
             ("pt", "Dentista 9h amanhã", "Dentista", 1, Some(540)),
             ("cs", "Zubař zítra v 15:30", "Zubař", 1, Some(930)),
+            ("cs", "Film dnes večer v 8:30", "Film", 0, Some(1230)),
             ("cs", "Oběd v sobotu 12:00", "Oběd", 2, Some(720)),
             ("hu", "Fogorvos holnap 15 óra", "Fogorvos", 1, Some(900)),
             ("hu", "Ebéd szombaton 12:30", "Ebéd", 2, Some(750)),
@@ -782,21 +793,26 @@ mod tests {
             ("tr", "Annemi ara öbür gün", "Annemi ara", 2, None),
             ("vi", "Nha sĩ ngày mai lúc 15h30", "Nha sĩ", 1, Some(930)),
             ("vi", "Ăn trưa thứ bảy 12 giờ", "Ăn trưa", 2, Some(720)),
+            ("vi", "Phim tối nay lúc 8:30", "Phim", 0, Some(1230)),
             ("vi", "Họp 3 giờ chiều", "Họp", 0, Some(900)),
             ("ko", "내일 오후 3시 치과", "치과", 1, Some(900)),
             ("ko", "토요일 12시 30분 점심", "점심", 2, Some(750)),
+            ("ko", "영화 오늘 밤 8시", "영화", 0, Some(1200)),
             ("ko", "내일 15:30에 치과", "치과", 1, Some(930)),
             ("zh-cn", "明天下午3点看牙医", "看牙医", 1, Some(900)),
             ("zh-cn", "周六12点半午餐", "午餐", 2, Some(750)),
             ("zh-cn", "后天 15：30 开会", "开会", 2, Some(930)),
+            ("zh-cn", "今晚8点看电影", "看电影", 0, Some(1200)),
             ("zh-cn", "买2张票", "买2张票", 0, None),
             ("zh-tw", "明天下午3點30分看牙醫", "看牙醫", 1, Some(930)),
+            ("zh-tw", "今晚8點看電影", "看電影", 0, Some(1200)),
             ("zh-tw", "看牙醫 星期六 15:30", "看牙醫", 2, Some(930)),
             ("ja", "明日の15時に歯医者", "歯医者", 1, Some(900)),
             ("ja", "明後日 15時30分 会議", "会議", 2, Some(930)),
             ("ja", "土曜日に買い物", "買い物", 2, None),
             ("ja", "午後３時に電話", "電話", 0, Some(900)),
             ("ja", "明日の会議の資料", "明日の会議の資料", 0, None),
+            ("ja", "今夜8時に映画", "映画", 0, Some(1200)),
             ("ja", "今日中に返事", "今日中に返事", 0, None),
         ];
         let wrong = all.iter().filter_map(|(code, text, title, ahead, time)| {

@@ -9,6 +9,7 @@
 @days_short = po|út|st|čt|pá|so|ne
 @units = d|h|m|s
 @add_today = dnes
+@add_tonight = dnes večer, dnes vecer
 @add_tomorrow = zítra, zitra
 @add_after_tomorrow = pozítří, pozitri
 @add_days = pondělí, pondeli, po | úterý, utery, út | středa, středu, streda, stredu, st | čtvrtek, ctvrtek, čt | pátek, patek, pá | sobota, sobotu, so | neděle, neděli, nedele, nedeli, ne

@@ -10,6 +10,7 @@
 @days_short = 월|화|수|목|금|토|일
 @units = 일|시간|분|초
 @add_today = 오늘
+@add_tonight = 오늘 밤, 오늘밤
 @add_tomorrow = 내일
 @add_after_tomorrow = 모레
 @add_days = 월요일 | 화요일 | 수요일 | 목요일 | 금요일 | 토요일 | 일요일
