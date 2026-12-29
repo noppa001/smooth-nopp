@@ -4187,6 +4187,10 @@ impl App {
     pub fn set(&mut self, f: impl FnOnce(&mut Config)) {
         let was = self.st.cfg.clone();
         f(&mut self.st.cfg);
+        self.changed(was);
+    }
+    /// Apart from `set`, or the program would hold a copy of all this for every one of its callers.
+    fn changed(&mut self, was: Config) {
         self.st.cfg.repair();
         let now = self.st.cfg.clone();
         if was == now {
