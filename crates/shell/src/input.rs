@@ -1668,7 +1668,7 @@ impl App {
             _ if self.clips_key(k, ctrl) => return,
             VK_TAB => return self.step(if shift { -1 } else { 1 }),
             VK_LEFT | VK_RIGHT if searching && !menu && !ctrl && !shift && self.search_side(k == VK_RIGHT) => return,
-            // The letters stand in rows, other menus are one column.
+            // The letters stand in rows, other menus are read down.
             VK_UP | VK_DOWN if menu && !letters => return self.step(if k == VK_UP { -1 } else { 1 }),
             VK_UP | VK_DOWN if searching && self.focus.is_none() => {
                 let n = self.st.results.len().min(crate::views::start::ROWS);

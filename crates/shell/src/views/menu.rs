@@ -367,6 +367,13 @@ const SEEN: f32 = 10.5 * ROW;
 fn scrolls(m: &Menu) -> bool {
     *m == Menu::Fonts
 }
+/// The languages are read down one column after the other, so that all of them are seen at once.
+fn columns(m: &Menu) -> usize {
+    match m {
+        Menu::Language => 3,
+        _ => 1,
+    }
+}
 fn tall(i: &Option<Item>, row: f32) -> f32 {
     match i {
         None => GAP,
@@ -395,23 +402,29 @@ pub fn size(st: &State, sh: &Shared, ctx: Ctx, m: &Menu) -> (f32, f32) {
         NOTE => sh.measure(&i.label, 12.0, 400, None).0 - 28.0,
         _ => sh.measure(&i.label, 13.0, 400, None).0,
     });
-    let w = w.fold(120.0, f32::max).min(if matches!(m, Menu::App(_)) { 400.0 } else { 320.0 });
-    let h = if scrolls(m) { height(&v, ROW).min(SEEN) } else { height(&v, row_height(ctx, &v)) };
-    (w.ceil() + 68.0, h + 14.0)
+    let cols = columns(m);
+    let w = w.fold(if cols > 1 { 0.0 } else { 120.0 }, f32::max).min(if matches!(m, Menu::App(_)) { 400.0 } else { 320.0 });
+    let first = &v[..v.len().div_ceil(cols)];
+    let h = if scrolls(m) { height(&v, ROW).min(SEEN) } else { height(first, row_height(ctx, first)) };
+    ((w.ceil() + 54.0) * cols as f32 + 14.0, h + 14.0)
 }
 
 pub fn draw(ui: &mut Ui, m: &Menu) {
     if *m == Menu::Letters {
         return letters(ui);
     }
-    let a = ui.p.area().inset(7.0, 7.0);
-    let items = items(ui.st, ui.ctx, m);
+    let mut a = ui.p.area().inset(7.0, 7.0);
+    let mut items = items(ui.st, ui.ctx, m);
     if scrolls(m) {
         ui.out.body = Some((a, height(&items, ROW)));
         return;
     }
-    let row = row_height(ui.ctx, &items);
-    rows(ui, a, items, row);
+    let (n, w) = (items.len().div_ceil(columns(m)), a.w / columns(m) as f32);
+    let row = row_height(ui.ctx, &items[..n]);
+    while !items.is_empty() {
+        let rest = items.split_off(n.min(items.len()));
+        rows(ui, a.cut_left(w), std::mem::replace(&mut items, rest), row);
+    }
 }
 /// The rows of a menu that scrolls.
 pub fn body(ui: &mut Ui, m: &Menu) {

@@ -40,7 +40,8 @@ everything the others have. At the top of a file:
 
 - `@tags`: what Windows calls the language, such as `zh-TW|zh-HK`. Only needed when it is not the name of the file.
 - `@plural`: how many forms a number has: `one`, `one-other`, `french`, `latvian`, `czech`, `polish`, `east-slavic`, `lithuanian`,
-  `romanian` or `slovenian`. What each of them means stands at `Rule` in `i18n.rs`. The texts with `one|many` as the key need as many forms. The number goes in front, or where a form has `{}`.
+  `romanian` or `slovenian`. What each of them means stands at `Rule` in `i18n.rs`. The texts with `one|many` as the key need as many forms.
+  The number goes in front, or where a form has `{}`.
 - `@half_days`: a time in the morning and one in the afternoon on a clock with 12 hours, such as `上午{}|下午{}`. Without it they are `{} AM` and `{} PM`.
 - `@long_date`, `@month_year`, `@months` (as in a date), `@months_nominative` (on their own), `@days`, `@days_short`, `@units`.
 - `@add_…`: words that are understood when somebody adds an appointment or starts a timer, with commas between them. `@add_short` are those names of days
