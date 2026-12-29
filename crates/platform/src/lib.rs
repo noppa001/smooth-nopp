@@ -12,6 +12,8 @@ pub mod download;
 pub mod downloads;
 pub mod files;
 pub mod gpu;
+pub mod heat;
+pub mod load;
 mod headset;
 pub mod hotspot;
 pub mod image;

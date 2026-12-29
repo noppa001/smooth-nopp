@@ -252,6 +252,10 @@ impl List<'_, '_, '_> {
         let Some(q) = self.row(title, sub, 230.0) else { return };
         self.ui.slider(rect(q.right() - 220.0, q.cy() - 15.0, 220.0, 30.0), at, None, title, slide);
     }
+    fn level(&mut self, title: &str, sub: &str, l: Level) {
+        let label = level_name(l, l.percent(&self.ui.st.cfg.bar));
+        self.select(title, sub, &label, 56.0, Menu::Level(l));
+    }
     fn collapse(&mut self, title: &str, sub: &str, open: bool, act: Act) {
         if let Some(r) = self.card(title, sub, 28.0) {
             let q = r.inset(ROW_PAD, 0.0);
@@ -302,6 +306,13 @@ macro_rules! picks {
     };
 }
 
+pub fn level_name(l: Level, percent: u8) -> String {
+    match (l, percent) {
+        (Level::Light, 0) => "Any use".into(),
+        (_, 0) => tr("Always").into(),
+        _ => format!("{percent}%"),
+    }
+}
 /// A way to show the date is called what it looks like today.
 pub fn date_name(st: &State, d: DateShows) -> String {
     if d == DateShows::Off {
@@ -333,6 +344,8 @@ pub fn island_name(i: Island) -> &'static str {
         Island::Memory => tr("Memory"),
         Island::Cpu => tr("Processor"),
         Island::Gpu => "GPU",
+        Island::CpuHeat => tr("Processor temperature"),
+        Island::GpuHeat => tr("Graphics card temperature"),
         Island::Disk => tr("Disks"),
         Island::Network => tr("Network"),
         Island::Ai => tr("AI limits"),
@@ -816,7 +829,27 @@ fn islands(l: &mut List) {
             }
         }
         if i == Island::Disk && now.is_some() {
-            l.pick(tr("On the disk island"), "", picks!(cfg.bar.disk, bar.disk; tr("Free space") => DiskShows::Free, tr("Activity") => DiskShows::Activity));
+            l.pick(tr("On the disk island"), "", picks!(cfg.bar.disk, bar.disk; tr("Free space") => DiskShows::Free, tr("Activity") => DiskShows::Activity, "Lights" => DiskShows::Lights));
+            l.level("Show the disk island", "From this load, and for 10 seconds after", Level::Disk);
+            if cfg.bar.disk == DiskShows::Lights {
+                l.pick("Disk lights", "", picks!(cfg.bar.disk_one, bar.disk_one; "One for all" => true, "One per drive" => false));
+                l.pick("Disk lights blink", "Calm: slow, fast when busy. Live: every read and write", picks!(cfg.bar.disk_blink, bar.disk_blink; "Calm" => Blink::Calm, "Live" => Blink::Live));
+                l.level("Disk light on from", "How busy a drive has to be", Level::Light);
+                l.level("Disk light red and fast from", "", Level::Hot);
+            }
+        }
+        if i == Island::Cpu && now.is_some() {
+            l.level("Show the processor island", "From this load, or at 80 °C", Level::Cpu);
+            l.pick("Graph of the processor", "", picks!(cfg.bar.graph, bar.graph; "Normal" => Graph::Normal, "Small" => Graph::Small, "None" => Graph::Off));
+            l.pick(
+                "Temperature beside the processor",
+                "The processor's own needs Core Temp running",
+                picks!(cfg.bar.cpu_shows, bar.cpu_shows; "None" => CpuShows::Load, "CPU" => CpuShows::Processor, "GPU" => CpuShows::Graphics, "Both" => CpuShows::Both),
+            );
+            l.toggle("Graphics card beside the processor", "Its load, in the same island", cfg.bar.gpu_load, |c| c.bar.gpu_load ^= true);
+            if cfg.bar.gpu_load || matches!(cfg.bar.cpu_shows, CpuShows::Graphics | CpuShows::Both) {
+                l.level("Show the graphics card there", "From this load, and for 10 seconds after", Level::Gpu);
+            }
         }
         if i == Island::Desktops && now.is_some() {
             l.pick(tr("On the desktops island"), "", picks!(cfg.bar.desktops, bar.desktops; tr("Dots") => Desks::Dots, tr("Numbers") => Desks::Numbers));

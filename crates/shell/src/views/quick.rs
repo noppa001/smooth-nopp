@@ -900,10 +900,15 @@ fn line(ui: &mut Ui, r: Rect, (t, glyph): (Tile, char), name: &str, (sub, col): 
             ui.center(label, b, 12.0, 600, c.text);
         }
         Some(_) => ui.p.icon(g::RIGHT, q.cut_right(12.0), 11.0, c.faint),
+        // Where the button was, until there is an answer.
+        None if [true, false].map(under_way).contains(&sub) => {
+            let b = q.cut_right(56.0);
+            ui.spinner(b.center(b.w, 28.0));
+        }
         None => {}
     }
     if let Some(b) = battery {
-        q.cut_right(if act.is_some() { 10.0 } else { 0.0 });
+        q.cut_right(10.0);
         ui.right(&smooth_core::i18n::percent(b), q.cut_right(44.0), 12.5, 600, device_color(b, &c));
     }
     q.cut_right(8.0);

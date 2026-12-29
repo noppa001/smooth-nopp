@@ -1615,7 +1615,7 @@ pub struct Surface {
     /// The page is still sliding in.
     slides: bool,
     /// What changed meanwhile, to be painted when it is there.
-    owed: u32,
+    owed: u64,
     /// Until then the content is cut to the glass.
     cut: Option<Instant>,
     /// The middle of what it belongs to, in units of the interface.
@@ -1689,7 +1689,7 @@ impl Surface {
         self.glass.fade_out(self.glass.left(Instant::now()))
     }
     /// Show `what` at `r`. Paints only when `dirty` touches what is shown.
-    pub fn update(&mut self, cx: &Cx, what: &What, r: Rect, dirty: u32, springs: impl Into<Pair>, turn: Option<Turn>) -> Result<()> {
+    pub fn update(&mut self, cx: &Cx, what: &What, r: Rect, dirty: u64, springs: impl Into<Pair>, turn: Option<Turn>) -> Result<()> {
         self.page.row = self.row;
         let topics = views::topics(what) | if self.row.is_some() { views::topics(&What::Island(views::row_of(cx.st, cx.ctx.monitor, what))) } else { 0 };
         let key = views::key(cx.st, what, cx.ctx.monitor);
@@ -1777,7 +1777,7 @@ impl Surface {
         self.glass.cut(self.cut.is_some())
     }
     /// What is still to be painted, once nothing slides any more.
-    pub fn owed(&mut self) -> u32 {
+    pub fn owed(&mut self) -> u64 {
         if self.slides {
             0
         } else {

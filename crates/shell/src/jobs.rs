@@ -71,6 +71,8 @@ pub enum Msg {
     Windows(os::wins::Change),
     Stats(os::stats::Stats, Option<Vec<os::stats::Process>>, Option<os::gpu::Card>, Option<Vec<os::stats::NetApp>>),
     MemoryCleaned(os::stats::CleanedMemory),
+    /// The lights of the drives, and whether one was busy enough lately for the island to show.
+    Lights(Vec<os::stats::Light>, bool),
     Copied(Copied),
     /// Pictures dropped on the bar that were no files, and the text that came with them.
     Brought(Vec<Copied>, Option<String>),
@@ -364,6 +366,10 @@ pub struct StatsAsk {
     pub disks: bool,
     pub disk_activity: bool,
     pub gpu: bool,
+    /// Also how much each program asks of it.
+    pub programs: bool,
+    /// The temperature of the processor, and of the graphics card.
+    pub heat: (bool, bool),
     /// Also what the driver of the graphics card tells.
     pub card: bool,
     /// Also which programs take the most.
@@ -399,13 +405,13 @@ pub fn stats(link: &Link) -> Sender<Option<StatsAsk>> {
             };
             if s.stale() {
                 // A load needs two looks, and nobody wants to wait for the next one.
-                s.sample(ask.disks, ask.disk_activity, ask.gpu);
+                s.sample(ask.disks, ask.disk_activity, ask.gpu, ask.programs, ask.heat);
                 if ask.top {
                     s.top(0);
                 }
                 std::thread::sleep(Duration::from_millis(150));
             }
-            let now = s.sample(ask.disks, ask.disk_activity, ask.gpu);
+            let now = s.sample(ask.disks, ask.disk_activity, ask.gpu, ask.programs, ask.heat);
             let list = ask.top.then(|| s.top(6));
             if list.is_none() {
                 s.clear_top();
@@ -424,6 +430,100 @@ pub fn stats(link: &Link) -> Sender<Option<StatsAsk>> {
         }
     });
     tx
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub struct Watch {
+    /// How busy a drive has to be, 0–1.
+    pub level: f32,
+    /// The same for heavy load.
+    pub hot: f32,
+    /// With every read and write, not a second on and a second off.
+    pub live: bool,
+    /// One light for all of them.
+    pub one: bool,
+    /// Whether there are lights to be seen at all.
+    pub lamps: bool,
+    /// How busy a drive has to be for the island to show, 0–1.
+    pub show: f32,
+}
+/// Watches the drives while it is told to, and tells only what changes.
+pub fn lights(link: &Link) -> Sender<Option<Watch>> {
+    use std::sync::mpsc::RecvTimeoutError::*;
+    let (tx, rx) = channel::<Option<Watch>>();
+    let link = link.clone();
+    thread("lights", move || {
+        let mut watch: Option<Watch> = None;
+        let mut lights = os::stats::Lights::default();
+        let mut told = None;
+        // The island stays a while, so that the bar does not keep moving.
+        const STAY: Duration = Duration::from_secs(10);
+        let mut busy: Option<Instant> = None;
+        // Calm: a look every two seconds, and between two looks the light goes off and on by itself, faster for a drive with hardly a pause.
+        const LOOK: u64 = 2000;
+        let mut seen: Vec<os::stats::Light> = vec![];
+        let (mut step, mut steps) = (0, 1);
+        loop {
+            let next = match watch {
+                Some(w) => rx.recv_timeout(Duration::from_millis(if w.live && w.lamps { 125 } else { LOOK / steps })),
+                None => rx.recv().map_err(|_| Disconnected),
+            };
+            match next {
+                Ok(w) => {
+                    watch = w;
+                    (lights, told, busy) = Default::default();
+                    (step, steps) = (0, 1);
+                }
+                Err(Disconnected) => return,
+                Err(Timeout) => step = (step + 1) % steps,
+            }
+            let Some(w) = watch else { continue };
+            if step == 0 {
+                let (all, load) = lights.look(w.level, w.hot, if w.live { 8 } else { 1 });
+                if load >= w.show {
+                    busy = Some(Instant::now());
+                }
+                seen = if w.lamps { all } else { vec![] };
+                if w.one && w.lamps {
+                    seen = together(&seen);
+                }
+                steps = blinks(w.live, &seen);
+            }
+            let now = seen.iter().map(|l| os::stats::Light { lit: l.lit && step % 2 == 0, ..*l }).collect::<Vec<_>>();
+            let now = (now, busy.is_some_and(|t| t.elapsed() < STAY));
+            if told.as_ref() != Some(&now) {
+                link.send(Msg::Lights(now.0.clone(), now.1));
+                told = Some(now);
+            }
+        }
+    });
+    tx
+}
+
+/// One light that stands for all drives.
+fn together(seen: &[os::stats::Light]) -> Vec<os::stats::Light> {
+    vec![os::stats::Light { letter: ' ', lit: seen.iter().any(|l| l.lit), hot: seen.iter().any(|l| l.lit && l.hot) }]
+}
+/// Into how many parts, on and off in turn, the time between two looks is cut.
+fn blinks(live: bool, seen: &[os::stats::Light]) -> u64 {
+    if live || !seen.iter().any(|l| l.lit) {
+        1
+    } else if seen.iter().any(|l| l.lit && l.hot) {
+        8
+    } else {
+        2
+    }
+}
+#[test]
+fn a_busy_drive_blinks_faster() {
+    let l = |lit, hot| os::stats::Light { letter: 'C', lit, hot };
+    assert_eq!(blinks(false, &[l(false, false)]), 1);
+    assert_eq!(blinks(false, &[l(true, false), l(false, true)]), 2);
+    assert_eq!(blinks(false, &[l(true, false), l(true, true)]), 8);
+    assert_eq!(blinks(true, &[l(true, true)]), 1);
+    // Heavy load below the level of the light is none for the one light either.
+    let one = together(&[l(true, false), l(false, true)]);
+    assert!(one.len() == 1 && one[0].lit && !one[0].hot);
 }
 
 static APPS: AtomicU64 = AtomicU64::new(0);

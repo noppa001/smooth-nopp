@@ -421,6 +421,14 @@ impl Motion {
     pub fn popover(&self) -> Duration {
         self.time(140.0)
     }
+    /// An island leaving the row.
+    pub fn away(&self) -> Duration {
+        self.time(300.0)
+    }
+    /// A part of an island coming or going.
+    pub fn part(&self) -> Duration {
+        self.time(220.0)
+    }
     /// An island coming over the edge of the screen.
     pub fn reveal(&self) -> Path {
         self.plain(&REVEAL)

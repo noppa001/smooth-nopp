@@ -64,6 +64,27 @@ pub fn run(args: &[String]) -> Result<()> {
             st.keyboard = Default::default();
         }
         gfx.shared.set_family(&st.cfg.look.font);
+        use smooth_core::config::{CpuShows, Graph};
+        st.cfg.bar.graph = match val("graph") {
+            Some("small") => Graph::Small,
+            Some("off") => Graph::Off,
+            _ => Graph::Normal,
+        };
+        st.cfg.bar.cpu_shows = match val("heat") {
+            Some("cpu") => CpuShows::Processor,
+            Some("gpu") => CpuShows::Graphics,
+            Some("both") => CpuShows::Both,
+            _ => CpuShows::Load,
+        };
+        st.cfg.bar.gpu_load = has("gpu");
+        st.gpu_on = !has("idle");
+        st.gpu_fade = val("fade").and_then(|v| v.parse().ok());
+        if has("one") {
+            st.lights = vec![os::stats::Light { letter: ' ', lit: true, hot: has("hot") }];
+        }
+        if has("lights") {
+            st.cfg.bar.disk = smooth_core::config::DiskShows::Lights;
+        }
         let name = args.first().map_or("bar", |s| s.as_str());
         if let Some(p) = st.download.as_mut().filter(|_| has("paused")) {
             (p.paused, p.speed) = (true, 0.0);
@@ -548,6 +569,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         "menu-rest" => What::Menu(Menu::AtRest),
         "menu-desktops" => What::Menu(Menu::Desktops),
         "menu-reset" => What::Menu(Menu::Reset(Page::Look)),
+        "menu-level" => What::Menu(Menu::Level(smooth_core::config::Level::Disk)),
         "menu-uninstall" => What::Menu(Menu::Uninstall("Notes".into())),
         "tip-game" => What::Tip(
             [
@@ -1209,7 +1231,7 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
     const GB: u64 = 1 << 30;
     let disk = |letter, label: &str, free, total, busy| os::stats::Disk { letter, label: label.into(), free: free * GB, total: total * GB, busy };
     st.stats =
-        os::stats::Stats { cpu: 0.41, gpu: 0.33, mem_used: 27 * GB, mem_total: 32 * GB, disks: vec![disk('C', "", 296, 953, 0.23), disk('D', "Games", 120, 1862, 0.04)], down: 1.4e6, up: 9.2e4 };
+        os::stats::Stats { cpu: 0.41, cpu_heat: Some(58.0), gpu_heat: Some(49.0), gpu: 0.33, mem_used: 27 * GB, mem_total: 32 * GB, disks: vec![disk('C', "", 296, 953, 0.23), disk('D', "Games", 120, 1862, 0.04)], down: 1.4e6, up: 9.2e4 };
     st.cpu = (0..60).map(|i| 0.25 + 0.2 * (i as f32 * 0.35).sin().abs() + if i % 13 == 0 { 0.25 } else { 0.0 }).collect();
     st.card = Some(os::gpu::Card {
         name: "AMD Radeon RX 9060 XT".into(),
@@ -1227,6 +1249,9 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
         volts: Some(1040),
     });
     st.gpu = (0..60).map(|i| 0.2 + 0.15 * (i as f32 * 0.2).cos().abs()).collect();
+    let light = |letter, lit, hot| os::stats::Light { letter, lit, hot };
+    st.lights = vec![light('C', true, false), light('E', false, false), light('F', true, true)];
+    st.heat = [0.5, 0.45].map(|t| (0..60).map(|i| t + 0.08 * (i as f32 * 0.2).sin().abs()).collect());
     st.traffic = (0..60).map(|i| (6e5 + 5e5 * (i as f32 * 0.3).sin(), 1e5 + 8e4 * (i as f32 * 0.5).cos())).collect();
     st.top = [("explorer", 0.12, 900), ("notepad", 0.06, 420), ("regedit", 0.02, 300), ("write", 0.01, 210), ("hh", 0.01, 120), ("splwow64", 0.0, 80)]
         .iter()

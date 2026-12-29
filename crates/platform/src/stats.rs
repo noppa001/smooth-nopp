@@ -35,6 +35,9 @@ pub struct Stats {
     /// 0–1.
     pub cpu: f32,
     pub gpu: f32,
+    /// °C, if there is something to ask.
+    pub cpu_heat: Option<f32>,
+    pub gpu_heat: Option<f32>,
     pub mem_used: u64,
     pub mem_total: u64,
     pub disks: Vec<Disk>,
@@ -80,6 +83,7 @@ pub struct Sampler {
     sampled: Option<Instant>,
     gpu: Option<Gpu>,
     engines: Vec<Engine>,
+    whole: Option<crate::load::Gpu>,
 }
 
 fn ft(t: FILETIME) -> u64 {
@@ -242,9 +246,15 @@ impl Sampler {
     pub fn stale(&self) -> bool {
         self.sampled.is_none_or(|t| t.elapsed() > Duration::from_secs(5))
     }
-    pub fn sample(&mut self, disks: bool, disk_activity: bool, gpu: bool) -> Stats {
+    /// `gpu`: how busy the graphics card is, `programs`: also with what. That is asked of Windows, which counts for each of
+    /// them, and so also where no driver tells the load of the whole card.
+    pub fn sample(&mut self, disks: bool, disk_activity: bool, gpu: bool, programs: bool, heat: (bool, bool)) -> Stats {
         self.sampled = Some(Instant::now());
         if !gpu {
+            self.whole = None;
+        }
+        let whole = gpu.then(|| self.whole.get_or_insert_default().load()).flatten();
+        if !(programs || gpu && whole.is_none()) {
             (self.gpu, self.engines) = (None, vec![]);
         } else if self.gpu.is_none() {
             self.gpu = Gpu::new();
@@ -272,7 +282,9 @@ impl Sampler {
         }
         Stats {
             cpu: if first || dt == 0 { 0.0 } else { 1.0 - di as f32 / dt as f32 },
-            gpu: busiest(self.engines.iter()),
+            gpu: whole.unwrap_or_else(|| busiest(self.engines.iter())),
+            cpu_heat: heat.0.then(crate::heat::cpu).flatten(),
+            gpu_heat: heat.1.then(crate::heat::gpu).flatten(),
             mem_used: m.ullTotalPhys - m.ullAvailPhys,
             mem_total: m.ullTotalPhys,
             disks: list,
@@ -565,6 +577,73 @@ fn drive_times(n: u32) -> Option<(i64, i64)> {
     ask::<DISK_PERFORMANCE>(&format!(r"\\.\PhysicalDrive{n}"), IOCTL_DISK_PERFORMANCE).map(|p| (p.IdleTime, p.QueryTime))
 }
 
+/// A drive as the light on the front of a computer tells it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Light {
+    /// The first letter on the drive.
+    pub letter: char,
+    pub lit: bool,
+    /// Under heavy load.
+    pub hot: bool,
+}
+struct Watched {
+    letter: char,
+    number: u32,
+    /// Reads and writes so far.
+    done: u32,
+    /// Idle time and clock at the last looks.
+    times: std::collections::VecDeque<(i64, i64)>,
+}
+/// Looks at the drives. Asks only what Windows counts anyway: that reads nothing from them.
+#[derive(Default)]
+pub struct Lights {
+    drives: Vec<Watched>,
+    listed: Option<Instant>,
+}
+impl Lights {
+    /// `level`: how busy a drive has been over the last `looks` for its light to be on, 0–1; at 0 any read or write since the last look will do.
+    /// `hot`: the same for heavy load. Also tells how busy the busiest drive has been.
+    pub fn look(&mut self, level: f32, hot: f32, looks: usize) -> (Vec<Light>, f32) {
+        if self.listed.is_none_or(|t| t.elapsed() > Duration::from_secs(30)) {
+            self.listed = Some(Instant::now());
+            let mut old = std::mem::take(&mut self.drives);
+            for letter in fixed() {
+                let Some(number) = drive(letter) else { continue };
+                if self.drives.iter().any(|d| d.number == number) {
+                    continue;
+                }
+                let known = old.iter().position(|d| d.number == number).map(|i| old.swap_remove(i));
+                self.drives.push(known.map_or_else(|| Watched { letter, number, done: 0, times: Default::default() }, |d| Watched { letter, ..d }));
+            }
+        }
+        let mut most = 0.0f32;
+        let lights = self
+            .drives
+            .iter_mut()
+            .filter_map(|d| {
+                let p = ask::<DISK_PERFORMANCE>(&format!(r"\\.\PhysicalDrive{}", d.number), IOCTL_DISK_PERFORMANCE)?;
+                let (light, load) = d.light(p.ReadCount.wrapping_add(p.WriteCount), (p.IdleTime, p.QueryTime), level, hot, looks);
+                most = most.max(load);
+                Some(light)
+            })
+            .collect();
+        (lights, most)
+    }
+}
+impl Watched {
+    fn light(&mut self, done: u32, now: (i64, i64), level: f32, hot: f32, looks: usize) -> (Light, f32) {
+        let first = self.times.is_empty();
+        let load = self.times.front().map_or(0.0, |was| busy(*was, now));
+        self.times.push_back(now);
+        while self.times.len() > looks {
+            self.times.pop_front();
+        }
+        let worked = !first && done != self.done;
+        self.done = done;
+        (Light { letter: self.letter, lit: if level > 0.0 { load >= level } else { worked }, hot: load >= hot }, load)
+    }
+}
+
 /// The letters of the disks that are built in, or behave like it.
 pub(crate) fn fixed() -> Vec<char> {
     const FIXED: u32 = 3;
@@ -700,6 +779,51 @@ mod tests {
         assert_eq!(busy((500, 900), (1, 2)), 0.0);
     }
     #[test]
+    fn a_light_follows_work_or_the_level() {
+        let mut d = Watched { letter: 'C', number: 0, done: 0, times: Default::default() };
+        // The first look has nothing to compare with.
+        assert!(!d.light(900, (0, 0), 0.0, 0.8, 8).0.lit);
+        assert!(d.light(901, (100, 100), 0.0, 0.8, 8).0.lit);
+        assert!(!d.light(901, (200, 200), 0.0, 0.8, 8).0.lit);
+        let mut d = Watched { letter: 'C', number: 0, done: 0, times: Default::default() };
+        d.light(0, (0, 0), 0.5, 0.8, 8);
+        assert!(!d.light(9, (60, 100), 0.5, 0.8, 8).0.lit);
+        assert_eq!(d.light(99, (60, 200), 0.5, 0.8, 8).0, Light { letter: 'C', lit: true, hot: false });
+        // An old burst is forgotten after a second.
+        for i in 1..=9 {
+            d.light(99, (60 + i * 100, 200 + i * 100), 0.5, 0.8, 8);
+        }
+        assert!(!d.light(99, (1060, 1200), 0.5, 0.8, 8).0.lit);
+        let mut d = Watched { letter: 'C', number: 0, done: 0, times: Default::default() };
+        d.light(0, (0, 0), 0.0, 0.3, 1);
+        assert!(!d.light(9, (80, 100), 0.0, 0.3, 1).0.hot);
+        assert!(d.light(19, (140, 200), 0.0, 0.3, 1).0.hot);
+    }
+    /// Not a test of what is right but of what is left behind: `cargo test -- --ignored soak --nocapture`.
+    #[test]
+    #[ignore = "takes a while"]
+    fn soak() {
+        let look = || unsafe {
+            let (mut n, mut m) = (0, PROCESS_MEMORY_COUNTERS_EX::default());
+            GetProcessHandleCount(GetCurrentProcess(), &mut n).unwrap();
+            let _ = GetProcessMemoryInfo(GetCurrentProcess(), &mut m as *mut _ as _, size_of::<PROCESS_MEMORY_COUNTERS_EX>() as u32);
+            (n, m.PrivateUsage / 1024)
+        };
+        let (mut l, mut s) = (Lights::default(), Sampler::default());
+        let mut go = |n: usize| {
+            for _ in 0..n {
+                l.look(0.0, 0.3, 8);
+                s.sample(true, true, true, (true, false));
+            }
+        };
+        go(200);
+        let (before, at) = (look(), Instant::now());
+        go(5000);
+        println!("handles, KB before {before:?} after {:?}, {:?} each", look(), at.elapsed() / 5000);
+        assert!(look().0 <= before.0 + 5);
+        assert!(look().1 < before.1 + 1024);
+    }
+    #[test]
     fn process_cpu_ignores_reused_pids_and_clears_state() {
         assert_eq!(process_cpu(None, 10, 50, 100), 0.0);
         assert_eq!(process_cpu(Some((10, 20)), 10, 45, 100), 0.25);
@@ -743,7 +867,7 @@ mod tests {
     fn sample_skips_disks_and_clears_drive_history_when_unused() {
         let mut s = Sampler::default();
         s.drives.insert(0, (10, 20));
-        let out = s.sample(false, false, false);
+        let out = s.sample(false, false, false, false, (false, false));
         assert!(out.disks.is_empty());
         assert!(s.drives.is_empty());
     }

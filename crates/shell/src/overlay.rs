@@ -794,8 +794,24 @@ impl Overlay {
         line.go(px(rect(layout::alone(st, self.ctx, SIZE.0), y, SIZE.0, SIZE.1), self.scale), SIZE.1 * self.scale / 2.0, None, time)
     }
 
+    /// Paint what blinks or fades in an island that keeps its size, and nothing else.
+    pub fn relight(&mut self, st: &State, motion: Motion, dirty: u64) -> Result<()> {
+        if self.side != Side::Here {
+            return Ok(());
+        }
+        let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
+        for (i, s) in &mut self.bar {
+            let what = What::Island(*i);
+            if s.what == what && crate::views::topics(&what) & dirty != 0 {
+                let r = s.rect;
+                s.update(&cx, &what, r, dirty, motion.panel(), None)?;
+            }
+        }
+        Ok(())
+    }
+
     /// Bring everything on this screen in line with the state.
-    pub fn refresh(&mut self, st: &State, motion: Motion, shown: &Shown, dirty: u32) -> Result<()> {
+    pub fn refresh(&mut self, st: &State, motion: Motion, shown: &Shown, dirty: u64) -> Result<()> {
         let sh = self.gfx.shared.clone();
         let mine = |p: &Option<Panel>| p.clone().filter(|p| p.monitor == self.m.id);
         let (panel, menu, tip) = (mine(&shown.panel), mine(&shown.menu), mine(&shown.picker).or_else(|| mine(&shown.tip)));
@@ -953,7 +969,7 @@ impl Overlay {
             self.freshen();
         }
         for (i, s) in old {
-            note(s.glass.pop_out(motion.popover()));
+            note(s.glass.pop_away(px(s.rect, self.scale).center_point(), motion.away()));
             let c = self.carriers.iter().position(|c| c.0 == i).map(|k| self.carriers.remove(k).1);
             if let (Island::Pill, Some(c)) = (i, &c) {
                 note(c.leave(self.below(st), motion.hide(), Duration::ZERO));
@@ -1127,7 +1143,7 @@ impl Overlay {
         by
     }
 
-    fn sync_notif_island(&mut self, st: &State, motion: Motion, dirty: u32) -> Result<()> {
+    fn sync_notif_island(&mut self, st: &State, motion: Motion, dirty: u64) -> Result<()> {
         use smooth_core::island::{Phase, SpeedProfile};
         let active: Vec<&NotifIsland> = st.notif_islands.iter().filter(|i| i.shows_on(self.m.id)).collect();
         let active_seqs: Vec<u64> = active.iter().map(|i| i.seq).collect();
@@ -1240,7 +1256,7 @@ impl Overlay {
     }
     /// The pointer moves with a window, or without one again. Screens next to each other each show
     /// their part of the picture.
-    pub fn haul(&mut self, st: &State, motion: Motion, cargo: Option<&Cargo>, dirty: u32) -> Result<()> {
+    pub fn haul(&mut self, st: &State, motion: Motion, cargo: Option<&Cargo>, dirty: u64) -> Result<()> {
         if cargo.is_none() && self.cargo.is_none() && self.target.is_none() {
             return Ok(());
         }
@@ -1887,7 +1903,7 @@ impl Overlay {
     }
 
     /// What had to wait for something to slide into place.
-    pub fn owed(&mut self) -> u32 {
+    pub fn owed(&mut self) -> u64 {
         self.bar.iter_mut().map(|b| &mut b.1).chain(self.pop.as_mut()).fold(0, |all, s| all | s.owed())
     }
     fn span(&mut self, h: i32) {

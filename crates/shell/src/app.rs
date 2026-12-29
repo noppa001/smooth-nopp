@@ -12,7 +12,7 @@ use crate::win::{self, Call, Ev};
 use smooth_compose::{Bitmap, Gfx};
 use smooth_core::agents::{Agent, Phase};
 use smooth_core::config::{
-    Agents, AppsAs, AppsOn, Backing, Config, Corner, DiskShows, Edge, Glass, Hide, Island, MotionSpeed, MotionStyle, Scrolling, Seat, Shows, StartButton, Symbol, TellOn, Theme, Tile,
+    Agents, AppsAs, AppsOn, Backing, Blink, Config, Corner, CpuShows, DiskShows, Edge, Glass, Hide, Island, Level, MotionSpeed, MotionStyle, Scrolling, Seat, Shows, StartButton, Symbol, TellOn, Theme, Tile,
 };
 use smooth_core::edit::TextBox;
 use smooth_core::i18n::tr;
@@ -54,6 +54,10 @@ fn measure_every(on_bar: bool, opened: bool, game: bool, looks: u32) -> Option<u
 /// Things that happen at a time.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tick {
+    /// The next picture of the graphics card coming or going.
+    Fade,
+    /// Turn what shows that a Bluetooth device is being connected.
+    Spin,
     Minute,
     Second,
     /// The next second on the clock of the bar.
@@ -229,6 +233,7 @@ pub struct Services {
     pub power: Sender<power::Pick>,
     pub peripheral_batteries: SyncSender<()>,
     pub stats: Sender<Option<jobs::StatsAsk>>,
+    pub lights: Sender<Option<jobs::Watch>>,
     pub clips: Sender<()>,
     pub loader: Loader,
     pub frames: jobs::Frames,
@@ -263,7 +268,7 @@ pub struct App {
     pub to: Services,
     pub screens: Vec<Overlay>,
     pub shown: Shown,
-    pub dirty: u32,
+    pub dirty: u64,
     /// How many times something of the network was switched on or off.
     pub switched: u32,
     /// Whether the audio thread keeps an eye on the microphones.
@@ -368,6 +373,12 @@ pub struct App {
     unheard: u32,
     /// Whether somebody can see the words.
     sings: bool,
+    /// How the drives are watched for their lights.
+    watching: Option<jobs::Watch>,
+    /// When the graphics card was last painted on its way in or out.
+    fading: Option<Instant>,
+    /// Since when things turn.
+    spun: Instant,
     used: (String, i64),
     /// The last notification shown, and when.
     said: (String, Instant),
@@ -493,6 +504,7 @@ impl App {
             power: power::schemes(link.post(Msg::Schemes)),
             peripheral_batteries: os::peripherals::start(link.post(Msg::PeripheralBatteries)),
             stats: jobs::stats(&link),
+            lights: jobs::lights(&link),
             clips: jobs::clips(&link),
             loader: Loader::new(&link),
             frames: jobs::Frames::new(&link),
@@ -574,6 +586,9 @@ impl App {
             wish: String::new(),
             unheard: 0,
             sings: false,
+            watching: None,
+            fading: None,
+            spun: Instant::now(),
             used: (String::new(), util::now()),
             said: (String::new(), Instant::now()),
             failed: 0,
@@ -723,6 +738,11 @@ impl App {
     fn settle(&mut self) -> Option<Instant> {
         self.pull_list();
         self.step_keys();
+        // A light that blinks changes nothing but itself, and neither does what fades.
+        let small = self.dirty != 0 && self.dirty & !(topic::LIGHTS | topic::FADE) == 0;
+        if small && self.screens.iter_mut().all(|s| s.relight(&self.st, self.motion, self.dirty).is_ok()) {
+            self.dirty = 0;
+        }
         if self.dirty != 0 {
             if self.dirty & topic::TRAY != 0 {
                 self.check_tray();
@@ -798,7 +818,11 @@ impl App {
         self.timers.iter().map(|t| t.1).chain(next).min()
     }
 
-    fn refresh(&mut self, dirty: u32) {
+    fn refresh(&mut self, dirty: u64) {
+        self.st.panel_of = match self.panel() {
+            Some(What::Widget(i)) => Some(*i),
+            _ => None,
+        };
         let mut failed = false;
         let mut whole = dirty == topic::ALL;
         for s in &mut self.screens {
@@ -883,6 +907,18 @@ impl App {
     /// Start and stop whatever costs something, depending on what is on show.
     fn demand(&mut self) {
         self.media_keys();
+        // Without animations it stands still, and the words next to it say enough.
+        let busy = match self.panel() {
+            Some(What::Quick(Quick::Bluetooth)) => self.st.net.asked.iter().any(|a| !a.failed),
+            Some(What::Quick(Quick::Vpn)) => self.st.net.dialing.is_some(),
+            _ => false,
+        };
+        let turns = busy && !self.motion.reduced;
+        if turns {
+            self.after(Tick::Spin, 30);
+        } else {
+            self.cancel(Tick::Spin);
+        }
         let widget = match self.shown.panel.as_ref().map(|p| &p.what) {
             Some(What::Widget(i)) => Some(*i),
             _ => None,
@@ -897,6 +933,20 @@ impl App {
             if std::mem::take(&mut self.looks) > 0 {
                 let _ = self.to.stats.send(None);
             }
+        }
+        let b = &self.st.cfg.bar;
+        let lamps = b.disk == DiskShows::Lights;
+        let watch = (self.measured(|i| i == Island::Disk) && (lamps || b.disk_percent > 0)).then(|| jobs::Watch {
+            level: Level::Light.load(b),
+            hot: Level::Hot.load(b),
+            live: b.disk_blink == Blink::Live,
+            one: b.disk_one,
+            lamps,
+            show: Level::Disk.load(b),
+        });
+        if watch != self.watching {
+            self.watching = watch;
+            let _ = self.to.lights.send(watch);
         }
         if self.wants_batteries() {
             self.at(Tick::PeripheralBatteries, self.batteries_due);
@@ -984,6 +1034,22 @@ impl App {
         }
     }
 
+    /// Have the graphics card come to the processor island, or leave it, if it is time.
+    fn turn_gpu(&mut self) {
+        let on = crate::views::bar::gpu_stays(&self.st);
+        if on == self.st.gpu_on {
+            return;
+        }
+        self.st.gpu_on = on;
+        let shown = self.measured(|i| i == Island::Cpu) && crate::views::bar::wants_gpu(&self.st);
+        if shown && !self.motion.part().is_zero() {
+            // From where it is, should it turn round half-way.
+            self.st.gpu_fade = Some(self.st.gpu_fade.unwrap_or(if on { 0.0 } else { 1.0 }));
+            self.fading = Some(Instant::now());
+            self.later(Tick::Fade, 16);
+        }
+    }
+
     fn wants_batteries(&self) -> bool {
         let bar = self.visible && !self.game && self.screens.iter().any(|s| s.side == Side::Here);
         matches!(self.panel(), Some(What::Quick(Quick::Power) | What::Widget(Island::Batteries))) || bar && self.st.cfg.bar.zone(Island::Batteries).is_some()
@@ -1032,9 +1098,17 @@ impl App {
                 let disk_bar = self.measured(|i| i == Island::Disk);
                 let shows = |i: Island| widget == Some(i) || self.measured(|x| x == i);
                 let ask = jobs::StatsAsk {
-                    disks: widget == Some(Island::Disk) || disk_bar,
+                    disks: widget == Some(Island::Disk) || disk_bar && self.st.cfg.bar.disk != DiskShows::Lights,
+                    heat: {
+                        let gauge = self.st.cfg.bar.cpu_shows;
+                        (
+                            shows(Island::CpuHeat) || shows(Island::Cpu) && matches!(gauge, CpuShows::Processor | CpuShows::Both),
+                            shows(Island::GpuHeat) || shows(Island::Cpu) && matches!(gauge, CpuShows::Graphics | CpuShows::Both),
+                        )
+                    },
                     disk_activity: widget == Some(Island::Disk) || disk_bar && self.st.cfg.bar.disk == DiskShows::Activity,
-                    gpu: shows(Island::Gpu),
+                    gpu: shows(Island::Gpu) || shows(Island::Cpu) && views::bar::wants_gpu(&self.st),
+                    programs: matches!(widget, Some(Island::Memory | Island::Cpu | Island::Gpu)),
                     // Also behind the other tab, so that it is there when that is turned to.
                     card: widget == Some(Island::Gpu),
                     top: [Island::Memory, Island::Cpu, Island::Gpu].into_iter().any(shows),
@@ -1096,6 +1170,26 @@ impl App {
                     self.look_around();
                 }
                 self.dirty |= topic::NOTES;
+            }
+            Tick::Fade => {
+                let Some(now) = self.st.gpu_fade else { return };
+                let step = self.fading.map_or(1.0, |t| t.elapsed().as_secs_f32() / self.motion.part().as_secs_f32().max(0.001));
+                self.fading = Some(Instant::now());
+                let next = if self.st.gpu_on { now + step } else { now - step };
+                if (0.0..1.0).contains(&next) && next > 0.0 {
+                    self.st.gpu_fade = Some(next);
+                    self.after(Tick::Fade, 16);
+                    self.dirty |= topic::FADE;
+                } else {
+                    // Only now the island gets smaller, if it is to.
+                    (self.st.gpu_fade, self.fading) = (None, None);
+                    self.dirty |= topic::STATS;
+                }
+            }
+            Tick::Spin => {
+                // Once round in nine tenths of a second, however late this comes.
+                self.st.spin = (self.spun.elapsed().as_millis() % 900) as f32 / 900.0;
+                self.dirty |= topic::SPIN;
             }
             Tick::Paste => self.go_on_pasting(),
             Tick::Land => self.land(),
@@ -1901,6 +1995,12 @@ impl App {
                 st.cpu.push_back(s.cpu);
                 st.gpu.push_back(s.gpu);
                 st.traffic.push_back((s.down as f32, s.up as f32));
+                for (h, t) in st.heat.iter_mut().zip([s.cpu_heat, s.gpu_heat]) {
+                    h.push_back(t.unwrap_or(0.0) / 100.0);
+                    while h.len() > 60 {
+                        h.pop_front();
+                    }
+                }
                 for load in [&mut st.cpu, &mut st.gpu] {
                     while load.len() > 60 {
                         load.pop_front();
@@ -1910,6 +2010,12 @@ impl App {
                     st.traffic.pop_front();
                 }
                 st.stats = s;
+                if crate::views::bar::cpu_works(st) {
+                    st.cpu_busy = Some(Instant::now());
+                }
+                if crate::views::bar::gpu_works(st) {
+                    st.gpu_busy = Some(Instant::now());
+                }
                 if let Some(t) = top {
                     // Their pictures are loaded before the list is opened.
                     t.iter().for_each(|p| drop(st.icon(&p.exe)));
@@ -1924,6 +2030,7 @@ impl App {
                 } else {
                     views::bar::meters(st).iter().zip(&was).filter(|(now, was)| now != was).fold(topic::CPU, |all, (m, _)| all | m.0)
                 };
+                self.turn_gpu();
             }
             Msg::MemoryCleaned(res) => {
                 st.cleaning_memory = false;
@@ -1933,6 +2040,14 @@ impl App {
                 let msg = if res.freed > 0 { format!("Freed {}", crate::ui::bytes(res.freed)) } else { "Already optimized".to_string() };
                 self.say("Memory cleaned", &msg);
                 self.after(Tick::Stats, 100);
+            }
+            Msg::Lights(l, busy) => {
+                // Not what was on its way when nobody wanted it any more.
+                if self.watching.is_some() {
+                    // Another number of lights makes the island wider, which concerns the whole bar.
+                    self.dirty |= if st.lights.iter().map(|l| l.letter).eq(l.iter().map(|l| l.letter)) && st.disk_busy == busy { topic::LIGHTS } else { topic::STATS };
+                    (st.lights, st.disk_busy) = (l, busy);
+                }
             }
             Msg::Copied(c) => self.copied(c),
             Msg::Brought(all, text) => self.brought(all, text),
@@ -3450,7 +3565,7 @@ impl App {
                 self.st.screen_day = 0;
                 self.screen_time();
             }
-            What::Widget(Island::Memory | Island::Cpu | Island::Gpu | Island::Disk | Island::Network) => {
+            What::Widget(Island::Memory | Island::Cpu | Island::CpuHeat | Island::GpuHeat | Island::Gpu | Island::Disk | Island::Network) => {
                 self.st.net_apps.clear();
                 self.later(Tick::Stats, 0);
             }
@@ -4376,6 +4491,9 @@ impl App {
         }
         if was.bar.pins != now.bar.pins || was.bar.start_pins != now.bar.start_pins {
             crate::search::pins_changed(&mut self.st);
+        }
+        if was.bar.gpu_load != now.bar.gpu_load || was.bar.gpu_percent != now.bar.gpu_percent || was.bar.cpu_shows != now.bar.cpu_shows || was.bar.cpu_percent != now.bar.cpu_percent {
+            self.later(Tick::Stats, 0);
         }
         if was.bar.order != now.bar.order && !was.bar.zone(Island::Steam).is_some() {
             self.follow_steam();

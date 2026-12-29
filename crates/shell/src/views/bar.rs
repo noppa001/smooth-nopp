@@ -8,7 +8,7 @@ use smooth_core::agents::Phase;
 use smooth_core::battery::{self, Peripheral};
 use smooth_core::bluetooth::{rings, DeviceKind};
 use smooth_core::color::{Color, Palette};
-use smooth_core::config::{Ai, AtRest, Count, Desks, Detail, DiskShows, Edge, Island, Marks, Percentage, Ring, Several, StartButton, Status, Symbol};
+use smooth_core::config::{Ai, AtRest, Count, CpuShows, Desks, Detail, DiskShows, Edge, Graph, Island, Level, Marks, Percentage, Ring, Several, StartButton, Status, Symbol};
 use smooth_core::date::{countdown, minutes, Date};
 use smooth_core::feeds::Sky;
 use smooth_core::i18n::{plural, span, tr};
@@ -208,7 +208,7 @@ pub fn button(ui: &mut Ui, open: &What, i: usize) {
 }
 
 /// The meters that need no new picture while what they say stays the same.
-pub fn meters(st: &State) -> [(u32, String); 3] {
+pub fn meters(st: &State) -> [(super::topic::Topics, String); 3] {
     use super::topic::*;
     [(MEMORY, Island::Memory), (DISKS, Island::Disk), (TRAFFIC, Island::Network)].map(|(t, i)| (t, detail(st, i, 0)))
 }
@@ -223,11 +223,26 @@ fn detail(st: &State, i: Island, monitor: isize) -> String {
     let s = &st.stats;
     match i {
         Island::Memory if s.mem_total > 0 => format!("{}, {}", percent(part(s.mem_used, s.mem_total)), bytes(s.mem_used)),
-        Island::Cpu => percent(s.cpu),
         Island::Gpu => percent(s.gpu),
+        Island::Cpu => {
+            let (cpu, gpu) = cpu_heats(st);
+            let mut said = percent(s.cpu);
+            if cpu.is_some() {
+                said += &format!(", {}", heat(cpu));
+            }
+            let card = gpu_words(st, gpu);
+            if !card.is_empty() {
+                said += &format!(", {card}");
+            }
+            said
+        }
+        Island::CpuHeat => heat(s.cpu_heat),
+        Island::GpuHeat => heat(s.gpu_heat),
         Island::Disk => s.disks.first().map_or(String::new(), |d| match st.cfg.bar.disk {
             DiskShows::Free => format!("{}: {}", d.letter, tr("{} free").replace("{}", &bytes(d.free))),
             DiskShows::Activity => format!("{}: {}", d.letter, tr("{} active").replace("{}", &percent(d.busy))),
+            // They change too often to be read out.
+            DiskShows::Lights => String::new(),
         }),
         Island::Network => format!("{} {}, {} {}", tr("Download"), speed(st, s.down), tr("Upload"), speed(st, s.up)),
         Island::Ai => {
@@ -289,6 +304,8 @@ fn whole(st: &State, i: Island, monitor: isize) -> Option<(String, Act)> {
         Island::Memory => w("Memory"),
         Island::Cpu => w("Processor"),
         Island::Gpu => w("GPU"),
+        Island::CpuHeat => w("Processor temperature"),
+        Island::GpuHeat => w("Graphics card temperature"),
         Island::Disk => w("Disks"),
         Island::Network => w("Network"),
         Island::Ai => w("AI limits"),
@@ -315,6 +332,87 @@ pub fn part(used: u64, total: u64) -> f32 {
 }
 pub fn percent(v: f32) -> String {
     smooth_core::i18n::percent((v.clamp(0.0, 1.0) * 100.0).round() as u32)
+}
+/// The temperatures of the processor and the graphics card, as far as the processor island is to show them and they are known.
+fn cpu_heats(st: &State) -> (Option<f32>, Option<f32>) {
+    let shows = st.cfg.bar.cpu_shows;
+    let s = &st.stats;
+    (s.cpu_heat.filter(|_| matches!(shows, CpuShows::Processor | CpuShows::Both)), s.gpu_heat.filter(|_| matches!(shows, CpuShows::Graphics | CpuShows::Both)))
+}
+/// Whether anything on the processor island is as busy, or as hot, as it waits for.
+pub fn cpu_works(st: &State) -> bool {
+    let level = Level::Cpu.load(&st.cfg.bar);
+    let (cpu, gpu) = cpu_heats(st);
+    st.stats.cpu >= level || st.cfg.bar.gpu_load && st.stats.gpu >= level || [cpu, gpu].into_iter().flatten().any(|t| t >= 80.0)
+}
+/// Whether the processor island has to know how busy the graphics card is.
+pub fn wants_gpu(st: &State) -> bool {
+    let b = &st.cfg.bar;
+    b.gpu_load || b.gpu_percent > 0 && matches!(b.cpu_shows, CpuShows::Graphics | CpuShows::Both)
+}
+/// Whether the graphics card is as busy, or as hot, as its place on the processor island waits for.
+pub fn gpu_works(st: &State) -> bool {
+    st.stats.gpu >= Level::Gpu.load(&st.cfg.bar) || cpu_heats(st).1.is_some_and(|t| t >= 80.0)
+}
+/// It stays a while after the work is done, so that the bar does not keep moving.
+pub fn gpu_stays(st: &State) -> bool {
+    st.cfg.bar.gpu_percent == 0 || st.gpu_busy.is_some_and(|t| t.elapsed().as_secs() < 10)
+}
+fn gpu_words(st: &State, t: Option<f32>) -> String {
+    let load = st.cfg.bar.gpu_load.then(|| percent(st.stats.gpu));
+    let all: Vec<String> = load.into_iter().chain(t.map(|t| heat(Some(t)))).collect();
+    if all.is_empty() {
+        String::new()
+    } else {
+        format!("GPU {}", all.join(" "))
+    }
+}
+/// What the processor island adds to the load, for the top of its panel.
+pub fn cpu_extra(st: &State) -> String {
+    let (cpu, gpu) = cpu_heats(st);
+    cpu.map(|t| format!("CPU {}", heat(Some(t)))).into_iter().chain(Some(gpu_words(st, gpu)).filter(|s| !s.is_empty())).collect::<Vec<_>>().join("  ")
+}
+/// A graphics card seen from the side: bracket, board with a fan, contacts. The fonts of Windows have none.
+fn gpu_icon(f: &mut Flow, col: Color) {
+    f.add(18.0, |ui, r| {
+        let (x, y) = (r.x + 0.5, r.cy());
+        ui.p.fill(rect(x, y - 6.0, 1.4, 12.5), 0.7, col);
+        ui.p.stroke(rect(x + 2.4, y - 5.0, 14.0, 9.0), 2.0, 1.3, col);
+        ui.p.ring(x + 10.6, y - 0.5, 2.3, 1.2, 1.0, col, col);
+        ui.p.fill(rect(x + 5.0, y + 4.6, 6.0, 1.6), 0.6, col);
+    });
+}
+/// A small light: dark glass when off, with a glow when on.
+fn lamp(f: &mut Flow, l: &smooth_platform::stats::Light) {
+    let c = f.c;
+    f.add(9.0, |ui, r| {
+        if l.lit {
+            let col = if l.hot { c.bad } else { c.good };
+            ui.p.circle(r.cx(), r.cy(), 6.5, col.alpha(0.25));
+            ui.p.circle(r.cx(), r.cy(), 3.6, col);
+        } else {
+            ui.p.circle(r.cx(), r.cy(), 3.6, c.track);
+        }
+    });
+}
+/// The last minute as a small graph, as wide as the settings want it. Half the width shows half the time.
+fn graph(f: &mut Flow, st: &State, history: &std::collections::VecDeque<f32>, color: Color) {
+    let (gap, w, n) = match st.cfg.bar.graph {
+        Graph::Normal => (8.0, 52.0, 30),
+        Graph::Small => (6.0, 24.0, 14),
+        Graph::Off => return,
+    };
+    f.gap(gap);
+    f.add(w, |ui, r| {
+        let mut h: Vec<f32> = history.iter().copied().collect();
+        while h.len() < n {
+            h.insert(0, 0.0);
+        }
+        ui.p.chart(rect(r.x, 11.0, r.w, r.h - 22.0), &h[h.len() - n..], 1.6, color, true);
+    });
+}
+pub fn heat(t: Option<f32>) -> String {
+    t.map_or("–".into(), |t| format!("{t:.0} °C"))
 }
 pub fn load_color(c: &Palette, v: f32) -> Color {
     if v > 0.92 {
@@ -761,24 +859,41 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             const GB: u64 = 1 << 30;
             f.sized(&bytes(s.mem_used), &bytes(s.mem_total / GB * GB + GB * 4 / 5), 12.5, 400, c.dim);
         }
-        Island::Cpu | Island::Gpu => {
-            let (v, all) = if i == Island::Cpu { (st.stats.cpu, &st.cpu) } else { (st.stats.gpu, &st.gpu) };
-            if i == Island::Cpu {
-                f.icon(g::CPU, 15.0, c.dim);
-            } else {
-                // There is no sign for it that everyone knows.
-                f.text("GPU", 11.5, 600, c.dim);
+        Island::Cpu => {
+            let v = st.stats.cpu;
+            let near = if st.cfg.bar.graph == Graph::Normal { 7.0 } else { 5.0 };
+            f.icon(g::CPU, 15.0, c.dim);
+            f.gap(near);
+            f.sized(&percent(v), "88%", 13.0, 600, c.text);
+            let (cpu, gpu) = cpu_heats(st);
+            // Quiet until it is hot.
+            let warm = |t: f32| if t > 80.0 { load_color(&c, t / 100.0) } else { c.dim };
+            if let Some(t) = cpu {
+                f.gap(near);
+                f.sized(&format!("{t:.0}°"), "88°", 13.0, 600, warm(t));
             }
-            f.gap(7.0);
-            f.sized(&percent(v), &percent(1.0), 13.0, 600, c.text);
-            f.gap(8.0);
-            f.add(52.0, |ui, r| {
-                let mut h: Vec<f32> = all.iter().copied().collect();
-                while h.len() < 30 {
-                    h.insert(0, 0.0);
+            let seen = st.gpu_fade.unwrap_or(1.0);
+            let shade = |c: Color| c.alpha(c.a * seen);
+            if (st.gpu_on || st.gpu_fade.is_some() || st.cfg.bar.gpu_percent == 0) && (st.cfg.bar.gpu_load || gpu.is_some()) {
+                f.gap(near + 3.0);
+                gpu_icon(f, shade(c.dim));
+                if st.cfg.bar.gpu_load {
+                    f.gap(near);
+                    f.sized(&percent(st.stats.gpu), &percent(1.0), 13.0, 600, shade(c.text));
                 }
-                ui.p.chart(rect(r.x, 11.0, r.w, r.h - 22.0), &h[h.len() - 30..], 1.6, load_color(&c, v), true);
-            });
+                if let Some(t) = gpu {
+                    f.gap(near);
+                    f.sized(&format!("{t:.0}°"), "88°", 13.0, 600, shade(warm(t)));
+                }
+            }
+            graph(f, st, &st.cpu, load_color(&c, v));
+        }
+        Island::CpuHeat | Island::GpuHeat => {
+            let (name, t, h) = if i == Island::CpuHeat { ("CPU", st.stats.cpu_heat, &st.heat[0]) } else { ("GPU", st.stats.gpu_heat, &st.heat[1]) };
+            f.text(name, 12.5, 400, c.dim);
+            f.gap(if st.cfg.bar.graph == Graph::Normal { 7.0 } else { 5.0 });
+            f.sized(&heat(t), "88 °C", 13.0, 600, c.text);
+            graph(f, st, h, load_color(&c, t.unwrap_or(0.0) / 100.0));
         }
         Island::Disk => {
             let d = st.stats.disks.first().cloned().unwrap_or_default();
@@ -795,6 +910,19 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                     gauge(f, d.busy, g::DISK);
                     f.gap(8.0);
                     f.sized(&percent(d.busy), &percent(1.0), 13.0, 600, c.text);
+                }
+                DiskShows::Lights => {
+                    f.icon(g::DISK, 15.0, c.dim);
+                    for l in &st.lights {
+                        f.gap(8.0);
+                        lamp(f, l);
+                        if l.letter == ' ' {
+                            f.gap(2.0);
+                        } else {
+                            f.gap(4.0);
+                            f.text(&l.letter.to_string(), 12.5, 600, c.dim);
+                        }
+                    }
                 }
             }
         }

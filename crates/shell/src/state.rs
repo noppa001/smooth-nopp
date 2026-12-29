@@ -167,6 +167,8 @@ pub enum Menu {
     RecycleBin,
     /// The question before a page of the settings starts over, or with About all of them.
     Reset(Page),
+    /// How busy something has to be.
+    Level(smooth_core::config::Level),
     Stash(u64),
     /// A program that may have nothing but its icon in the notification area.
     Tray(Option<u32>, String),
@@ -810,8 +812,24 @@ pub struct State {
     pub keyboard_until: Option<Instant>,
 
     pub stats: os::stats::Stats,
+    pub lights: Vec<os::stats::Light>,
+    /// A drive was busy lately.
+    pub disk_busy: bool,
+    /// When the processor or the graphics card was last as busy as their island waits for.
+    pub cpu_busy: Option<Instant>,
+    /// The same for the place of the graphics card on it.
+    pub gpu_busy: Option<Instant>,
+    /// Whether it has that place now, and while it comes or goes how much of it can be seen, 0–1.
+    pub gpu_on: bool,
+    /// How far what shows that a device is being connected has turned, 0..1.
+    pub spin: f32,
+    pub gpu_fade: Option<f32>,
+    /// The island whose panel is open, so it has to stay.
+    pub panel_of: Option<Island>,
     pub cpu: VecDeque<f32>,
     pub gpu: VecDeque<f32>,
+    /// Processor and graphics card, 1 is 100 °C.
+    pub heat: [VecDeque<f32>; 2],
     pub traffic: VecDeque<(f32, f32)>,
     pub top: Vec<os::stats::Process>,
     pub net_apps: Vec<os::stats::NetApp>,
@@ -1052,8 +1070,17 @@ impl State {
             keyboard: Default::default(),
             keyboard_until: None,
             stats: Default::default(),
+            lights: vec![],
+            disk_busy: false,
+            cpu_busy: None,
+            gpu_busy: None,
+            gpu_on: false,
+            gpu_fade: None,
+            spin: 0.0,
+            panel_of: None,
             cpu: Default::default(),
             gpu: Default::default(),
+            heat: Default::default(),
             traffic: Default::default(),
             top: vec![],
             net_apps: vec![],

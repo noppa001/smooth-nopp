@@ -388,6 +388,13 @@ impl<'a, 'p> Ui<'a, 'p> {
         s.tip = Some(label.into());
         s
     }
+    /// In the place of a button, while what it was pressed for goes on.
+    pub fn spinner(&mut self, r: Rect) {
+        self.plate(r, 10.0, self.c.track);
+        let at = self.st.spin;
+        self.p.arc(r.cx(), r.cy(), 7.0, 2.0, 0.0, 1.0, self.c.text.alpha(0.16));
+        self.p.arc(r.cx(), r.cy(), 7.0, 2.0, at, at + 0.3, self.c.ink);
+    }
     pub fn button(&mut self, r: Rect, glyph: Option<char>, label: &str, kind: Kind, act: Act) -> &mut Spot {
         let (bg, fg) = match kind {
             Kind::Primary => (self.c.accent, self.c.on_accent),

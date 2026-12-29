@@ -21,43 +21,50 @@ use smooth_core::config::Island;
 
 /// Parts of the state. A view is painted again only when one of its parts changed.
 pub mod topic {
-    pub const CLOCK: u32 = 1;
-    pub const MEDIA: u32 = 1 << 1;
-    pub const SOUND: u32 = 1 << 2;
-    pub const NET: u32 = 1 << 3;
-    pub const POWER: u32 = 1 << 4;
-    pub const CPU: u32 = 1 << 5;
-    pub const APPS: u32 = 1 << 6;
-    pub const ICONS: u32 = 1 << 7;
-    pub const NOTES: u32 = 1 << 8;
-    pub const TRAY: u32 = 1 << 9;
-    pub const WEATHER: u32 = 1 << 10;
-    pub const AGENDA: u32 = 1 << 11;
-    pub const LISTS: u32 = 1 << 12;
-    pub const TIMER: u32 = 1 << 13;
-    pub const SEARCH: u32 = 1 << 14;
-    pub const LIMITS: u32 = 1 << 15;
-    pub const GITHUB: u32 = 1 << 16;
-    pub const SCREEN: u32 = 1 << 17;
-    pub const WALL: u32 = 1 << 18;
-    pub const EDIT: u32 = 1 << 19;
-    pub const PRIVACY: u32 = 1 << 20;
-    pub const PILL: u32 = 1 << 21;
-    pub const VIEW: u32 = 1 << 22;
-    pub const UPDATE: u32 = 1 << 23;
-    pub const PLAYERS: u32 = 1 << 24;
-    pub const STEAM: u32 = 1 << 30;
-    pub const T3CHAT: u32 = 1 << 31;
-    pub const PERIPHERALS: u32 = POWER;
-    pub const MEMORY: u32 = 1 << 25;
-    pub const DISKS: u32 = 1 << 26;
-    pub const TRAFFIC: u32 = 1 << 27;
-    pub const GPU: u32 = 1 << 30;
-    pub const STATS: u32 = CPU | MEMORY | DISKS | TRAFFIC | GPU;
-    pub const KEYBOARD: u32 = 1 << 28;
+    /// One bit for each. 32 were not enough.
+    pub type Topics = u64;
+    pub const CLOCK: Topics = 1;
+    pub const MEDIA: Topics = 1 << 1;
+    pub const SOUND: Topics = 1 << 2;
+    pub const NET: Topics = 1 << 3;
+    pub const POWER: Topics = 1 << 4;
+    pub const CPU: Topics = 1 << 5;
+    pub const APPS: Topics = 1 << 6;
+    pub const ICONS: Topics = 1 << 7;
+    pub const NOTES: Topics = 1 << 8;
+    pub const TRAY: Topics = 1 << 9;
+    pub const WEATHER: Topics = 1 << 10;
+    pub const AGENDA: Topics = 1 << 11;
+    pub const LISTS: Topics = 1 << 12;
+    pub const TIMER: Topics = 1 << 13;
+    pub const SEARCH: Topics = 1 << 14;
+    pub const LIMITS: Topics = 1 << 15;
+    pub const GITHUB: Topics = 1 << 16;
+    pub const SCREEN: Topics = 1 << 17;
+    pub const WALL: Topics = 1 << 18;
+    pub const EDIT: Topics = 1 << 19;
+    pub const PRIVACY: Topics = 1 << 20;
+    pub const PILL: Topics = 1 << 21;
+    pub const VIEW: Topics = 1 << 22;
+    pub const UPDATE: Topics = 1 << 23;
+    pub const PLAYERS: Topics = 1 << 24;
+    pub const STEAM: Topics = 1 << 30;
+    pub const T3CHAT: Topics = 1 << 31;
+    pub const PERIPHERALS: Topics = POWER;
+    pub const MEMORY: Topics = 1 << 25;
+    pub const DISKS: Topics = 1 << 26;
+    pub const TRAFFIC: Topics = 1 << 27;
+    pub const GPU: Topics = 1 << 30;
+    pub const STATS: Topics = CPU | MEMORY | DISKS | TRAFFIC | GPU;
+    pub const KEYBOARD: Topics = 1 << 28;
     /// Another second on the clock of the bar.
-    pub const SECOND: u32 = 1 << 29;
-    pub const ALL: u32 = u32::MAX;
+    pub const SECOND: Topics = 1 << 29;
+    pub const LIGHTS: Topics = 1 << 32;
+    /// The graphics card coming to the processor island, or leaving it.
+    pub const FADE: Topics = 1 << 33;
+    /// What turns while a Bluetooth device is being connected or let go.
+    pub const SPIN: Topics = 1 << 34;
+    pub const ALL: Topics = Topics::MAX;
 }
 
 /// What a surface is called, for those who cannot see it.
@@ -93,7 +100,7 @@ pub fn title(st: &State, w: &What) -> String {
     }
 }
 
-pub fn topics(w: &What) -> u32 {
+pub fn topics(w: &What) -> topic::Topics {
     use smooth_core::config::Island as I;
     use topic::*;
     match w {
@@ -104,10 +111,11 @@ pub fn topics(w: &What) -> u32 {
         What::Island(I::Desktops) => APPS,
         What::Island(I::Apps) | What::Widget(I::Apps) => APPS | ICONS,
         What::Island(I::Memory) => MEMORY,
-        What::Island(I::Cpu | I::Gpu) => CPU,
-        What::Island(I::Disk) => DISKS,
+        What::Island(I::Cpu) => CPU | FADE,
+        What::Island(I::Gpu | I::CpuHeat | I::GpuHeat) => CPU,
+        What::Island(I::Disk) => DISKS | LIGHTS,
         What::Island(I::Network) => TRAFFIC,
-        What::Widget(I::Memory | I::Cpu | I::Gpu | I::Disk | I::Network) => STATS | ICONS,
+        What::Widget(I::Memory | I::Cpu | I::Gpu | I::CpuHeat | I::GpuHeat | I::Disk | I::Network) => STATS | ICONS,
         What::Island(I::Ai) => LIMITS | CLOCK | T3CHAT,
         What::Widget(I::Ai) => LIMITS | CLOCK | T3CHAT | EDIT | VIEW,
         What::Island(I::Github) | What::Widget(I::Github) => GITHUB,
@@ -125,6 +133,7 @@ pub fn topics(w: &What) -> u32 {
         What::Shot => PILL | LISTS | ICONS | VIEW,
         What::Update => UPDATE | VIEW,
         What::Switcher => VIEW | ICONS | EDIT,
+        What::Quick(Quick::Bluetooth | Quick::Vpn) => NET | VIEW | SPIN | ICONS,
         What::Quick(_) => SOUND | NET | POWER | PRIVACY | TRAY | ICONS | VIEW | EDIT | TIMER | MEDIA | PERIPHERALS,
         What::Weather => WEATHER | VIEW,
         What::Calendar => AGENDA | CLOCK | LISTS | EDIT | VIEW,

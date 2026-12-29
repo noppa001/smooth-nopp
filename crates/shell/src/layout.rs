@@ -11,6 +11,8 @@ use std::cmp::Ordering;
 pub const GAP: f32 = 8.0;
 /// How far panels stay from the edges of the screen at least.
 pub const MARGIN: f32 = 8.0;
+/// How long the processor island stays after the work is done, if it hides.
+const CPU_STAYS: std::time::Duration = std::time::Duration::from_secs(10);
 /// How high the strip is that is kept free for the bar.
 pub fn strip(st: &State) -> f32 {
     st.cfg.bar.distance + bar::PILL_H + 4.0
@@ -42,6 +44,13 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
     if st.pill_away(ctx.monitor) && grown.is_none_or(|g| g.0 != Island::Pill) {
         items.retain(|i| i.kind != Island::Pill);
     }
+    // Some come only when there is something to see. One with an open panel stays.
+    let open = |i: Island| grown.is_some_and(|g| g.0 == i) || st.panel_of == Some(i);
+    items.retain(|i| match i.kind {
+        Island::Disk => st.cfg.bar.disk_percent == 0 || st.disk_busy || open(i.kind),
+        Island::Cpu => st.cfg.bar.cpu_percent == 0 || st.cpu_busy.is_some_and(|t| t.elapsed() < CPU_STAYS) || open(i.kind),
+        _ => true,
+    });
     // The apps take what the others leave.
     let apps = items.iter().any(|i| i.kind == Island::Apps);
     let always = if bar.recycle_bin { 2.0 } else { 1.0 } * bar::SLOT;
@@ -340,6 +349,86 @@ mod tests {
             st.cfg.bar.toggle_tray_hidden(&format!("app:chat:{i}"));
         }
         assert_eq!(islands(&st, &sh, &mut ctx, None), original);
+    }
+
+    #[test]
+    fn the_graphics_card_has_a_place_only_when_busy() {
+        use smooth_core::config::CpuShows;
+        let sh = shared();
+        let (ctx, mut st) = screen(1920.0, 1080.0);
+        let width = |st: &State| bar::size(st, &sh, ctx, Island::Cpu).0;
+        let alone = width(&st);
+        (st.cfg.bar.gpu_load, st.cfg.bar.cpu_shows) = (true, CpuShows::Graphics);
+        st.stats = smooth_platform::stats::Stats { gpu: 0.1, gpu_heat: Some(50.0), ..Default::default() };
+        assert!(!bar::gpu_works(&st));
+        assert_eq!(width(&st), alone);
+        st.stats.gpu = 0.3;
+        assert!(bar::gpu_works(&st));
+        st.gpu_busy = Some(std::time::Instant::now());
+        assert!(bar::gpu_stays(&st));
+        st.gpu_on = true;
+        let both = width(&st);
+        assert!(both > alone);
+        // The temperature can be left out.
+        st.cfg.bar.cpu_shows = CpuShows::Load;
+        assert!(width(&st) > alone && width(&st) < both);
+        // It keeps its place until it has faded.
+        st.cfg.bar.cpu_shows = CpuShows::Graphics;
+        (st.gpu_busy, st.gpu_on, st.gpu_fade) = (None, false, Some(0.4));
+        assert!(!bar::gpu_stays(&st));
+        assert_eq!(width(&st), both);
+        st.gpu_fade = None;
+        assert_eq!(width(&st), alone);
+        st.cfg.bar.gpu_percent = 0;
+        assert!(width(&st) > alone);
+    }
+    #[test]
+    #[ignore = "a measurement"]
+    fn how_long_a_row_takes() {
+        let sh = shared();
+        let (mut ctx, st) = screen(1920.0, 1080.0);
+        islands(&st, &sh, &mut ctx, None);
+        let t = std::time::Instant::now();
+        (0..1000).for_each(|_| drop(islands(&st, &sh, &mut ctx, None)));
+        println!("a row: {:?}", t.elapsed() / 1000);
+    }
+    #[test]
+    fn the_disk_island_stays_away_until_a_drive_is_busy() {
+        let sh = shared();
+        let (mut ctx, mut st) = screen(1920.0, 1080.0);
+        let mut there = |st: &State| islands(st, &sh, &mut ctx, None).iter().any(|i| i.0 == Island::Disk);
+        assert!(there(&st));
+        st.cfg.bar.disk_percent = 20;
+        assert!(!there(&st));
+        st.disk_busy = true;
+        assert!(there(&st));
+        (st.disk_busy, st.panel_of) = (false, Some(Island::Disk));
+        assert!(there(&st));
+    }
+    #[test]
+    fn the_processor_island_comes_with_work_or_heat() {
+        let sh = shared();
+        let (mut ctx, mut st) = screen(1920.0, 1080.0);
+        let mut there = |st: &State| islands(st, &sh, &mut ctx, None).iter().any(|i| i.0 == Island::Cpu);
+        assert!(there(&st));
+        st.cfg.bar.cpu_percent = 50;
+        assert!(!there(&st));
+        st.cpu_busy = Some(std::time::Instant::now());
+        assert!(there(&st));
+        st.cpu_busy = std::time::Instant::now().checked_sub(CPU_STAYS);
+        assert!(!there(&st));
+        st.panel_of = Some(Island::Cpu);
+        assert!(there(&st));
+        // What counts is what the island shows.
+        st.stats = smooth_platform::stats::Stats { cpu: 0.3, gpu: 0.9, gpu_heat: Some(85.0), ..Default::default() };
+        assert!(!bar::cpu_works(&st));
+        st.cfg.bar.gpu_load = true;
+        assert!(bar::cpu_works(&st));
+        st.cfg.bar.gpu_load = false;
+        st.cfg.bar.cpu_shows = smooth_core::config::CpuShows::Graphics;
+        assert!(bar::cpu_works(&st));
+        st.stats.gpu_heat = Some(60.0);
+        assert!(!bar::cpu_works(&st));
     }
 
     #[test]

@@ -30,7 +30,7 @@ pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
             (cols * 236.0 + 20.0, (n.div_ceil(4) as f32 * 176.0 + 20.0 + keys).min(max))
         }
         What::Widget(i) => match i {
-            Island::Memory => (340.0, PAD * 2.0 + 30.0 + 92.0 + 34.0 + TOP as f32 * 38.0 + 44.0),
+            Island::Memory => (340.0, PAD * 2.0 + 30.0 + 92.0 + 34.0 + TOP as f32 * 38.0),
             Island::Cpu => (340.0, PAD * 2.0 + 30.0 + 92.0 + 34.0 + TOP as f32 * 38.0),
             Island::Gpu => {
                 // As high with either tab, and as what the driver tells may need.
@@ -38,6 +38,7 @@ pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
                 (340.0, (PAD * 2.0 + TABS + card.max(34.0 + TOP as f32 * 38.0)).min(max))
             }
             Island::Network => (340.0, PAD * 2.0 + 30.0 + 150.0 + 66.0 + 12.0 + 34.0 + TOP as f32 * 38.0),
+            Island::CpuHeat | Island::GpuHeat => (340.0, PAD * 2.0 + 30.0 + 80.0),
             Island::Disk => (330.0, PAD * 2.0 + 34.0 + st.stats.disks.len().max(1) as f32 * 72.0 + 40.0),
             Island::Batteries => (340.0, (PAD * 2.0 + 30.0 + battery_rows_height(st).max(80.0)).min(max).min(460.0)),
             Island::Ai => match st.t3_chat.tab {
@@ -194,9 +195,27 @@ pub fn draw(ui: &mut Ui, w: &What) {
             }
         }
         Island::Cpu => {
-            title(ui, &mut a, tr("Processor"), "");
+            title(ui, &mut a, tr("Processor"), &super::bar::cpu_extra(st));
             load(ui, &mut a, st.stats.cpu, &mut st.cpu.iter().copied());
             top(ui, a, By::Cpu);
+        }
+        Island::CpuHeat | Island::GpuHeat => {
+            let cpu = i == Island::CpuHeat;
+            let (name, t, h) = if cpu { (tr("Processor temperature"), st.stats.cpu_heat, &st.heat[0]) } else { (tr("Graphics card temperature"), st.stats.gpu_heat, &st.heat[1]) };
+            title(ui, &mut a, name, "");
+            let mut r = a.cut_top(80.0);
+            ui.card(r);
+            r = r.inset(14.0, 12.0);
+            let Some(t) = t else {
+                ui.text(if cpu { tr("Shown while Core Temp is running") } else { tr("Not available") }, r, 13.0, 400, c.dim);
+                return;
+            };
+            ui.text(&heat(Some(t)), r.cut_left(98.0), 26.0, 600, c.text);
+            let mut h: Vec<f32> = h.iter().copied().collect();
+            while h.len() < 60 {
+                h.insert(0, 0.0);
+            }
+            ui.p.chart(r, &h, 2.0, load_color(&c, t / 100.0), true);
         }
         Island::Network => {
             let name = &st.net.name;

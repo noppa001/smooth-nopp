@@ -1216,6 +1216,27 @@ impl Glass {
         self.fade_until.set(Some(Instant::now() + time));
         fade(&self.root, None, 0.0, time, Duration::ZERO)
     }
+    /// The same for an island that leaves the row for good: farther and slower, so that it can be seen beside the others closing the gap.
+    pub fn pop_away(&self, center: (f32, f32), time: Duration) -> Result<()> {
+        if time.is_zero() || !self.visible() {
+            return self.hide();
+        }
+        self.visible.set(false);
+        self.fade_until.set(Some(Instant::now() + time));
+        self.root.SetCenterPoint(Vector3 { X: center.0, Y: center.1, Z: 0.0 })?;
+        let v: Visual = self.root.cast()?;
+        let c = v.Compositor()?;
+        // `ease` does most of its way at once, which on the way out looks as if there was nothing at all.
+        let even = c.CreateCubicBezierEasingFunction(Vector2 { X: 0.4, Y: 0.0 }, Vector2 { X: 0.7, Y: 0.6 })?;
+        let run = |name: &HSTRING, to: f32| {
+            let a = c.CreateScalarKeyFrameAnimation()?;
+            a.InsertKeyFrameWithEasingFunction(1.0, to, &even)?;
+            a.SetDuration(span(time))?;
+            v.StartAnimation(name, &a)
+        };
+        run(h!("Opacity"), 0.0)?;
+        SIDES.iter().try_for_each(|n| run(n, 0.7))
+    }
     /// On its way out, but still to be seen.
     pub fn leaving(&self) -> bool {
         self.fade_until.get().is_some()

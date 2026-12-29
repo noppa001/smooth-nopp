@@ -202,6 +202,15 @@ fn items(st: &State, ctx: Ctx, m: &Menu) -> Vec<Option<Item>> {
             ]);
             v
         }
+        Menu::Level(l) => {
+            let l = *l;
+            let now = l.percent(&st.cfg.bar);
+            let line =
+                |p: u8| i(if now == p { g::CHECK } else { NONE }, &super::settings::level_name(l, p), Act::Set(std::rc::Rc::new(move |c: &mut smooth_core::config::Config| l.set(&mut c.bar, p))));
+            // Red needs a load: at any it would always be red.
+            let first = (l != smooth_core::config::Level::Hot).then_some(0);
+            first.into_iter().chain(smooth_core::config::Level::CHOICES).map(line).collect()
+        }
         Menu::Language => {
             let now = st.cfg.general.language.as_str();
             let line = |code: &str, label: &str| {

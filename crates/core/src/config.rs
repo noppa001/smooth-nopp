@@ -92,8 +92,84 @@ choice!(
     Seat { Bar, Panel, Hidden }
 );
 choice!(
-    /// What the disk island tells: the space that is left, or how busy the drive is.
-    DiskShows { Free, Activity }
+    /// What the disk island tells: the space that is left, how busy the drive is, or a light for each drive.
+    DiskShows { Free, Activity, Lights }
+);
+choice!(
+    /// How a light of the drives blinks: a second on and a second off while there is work, or with every read and write.
+    Blink { Calm, Live }
+);
+/// What waits for a load, which is chosen in percent. At 0 it does not wait.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Level {
+    /// The processor island.
+    Cpu,
+    /// The graphics card on it.
+    Gpu,
+    /// The disk island.
+    Disk,
+    /// The light of a drive. At 0 any read or write will do.
+    Light,
+    /// Red, and blinking fast.
+    Hot,
+}
+impl Level {
+    pub const CHOICES: [u8; 10] = [10, 20, 25, 30, 40, 50, 60, 70, 80, 90];
+    fn place(self, b: &mut Bar) -> &mut u8 {
+        match self {
+            Level::Cpu => &mut b.cpu_percent,
+            Level::Gpu => &mut b.gpu_percent,
+            Level::Disk => &mut b.disk_percent,
+            Level::Light => &mut b.light_percent,
+            Level::Hot => &mut b.hot_percent,
+        }
+    }
+    pub fn set(self, b: &mut Bar, percent: u8) {
+        *self.place(b) = percent;
+    }
+    pub fn percent(self, b: &Bar) -> u8 {
+        match self {
+            Level::Cpu => b.cpu_percent,
+            Level::Gpu => b.gpu_percent,
+            Level::Disk => b.disk_percent,
+            Level::Light => b.light_percent,
+            Level::Hot => b.hot_percent,
+        }
+    }
+    /// 0–1.
+    pub fn load(self, b: &Bar) -> f32 {
+        self.percent(b) as f32 / 100.0
+    }
+}
+/// A number, or one of the words that stood here before there were numbers. Never an error: that would cost the whole section.
+fn whole_percent<'de, D: serde::Deserializer<'de>>(d: D) -> Result<u8, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Any {
+        Number(i64),
+        Word(String),
+        Other(serde::de::IgnoredAny),
+    }
+    Ok(match Any::deserialize(d)? {
+        Any::Number(n) => n.clamp(0, 100) as u8,
+        Any::Word(w) => match w.as_str() {
+            "tenth" => 10,
+            "quarter" => 25,
+            "third" => 30,
+            "half" => 50,
+            "most" => 80,
+            _ => 0,
+        },
+        Any::Other(_) => 0,
+    })
+}
+choice!(
+    /// How wide the graph on the processor and temperature islands is.
+    Graph { Normal, Small, Off }
+);
+choice!(
+    /// What the processor island tells beside the load: nothing, or the temperature of the processor, the graphics card or both.
+    CpuShows { Load, Processor, Graphics, Both }
 );
 choice!(
     /// What the pill shows while nothing is going on. `Weather` is the date until there is a forecast. `Nothing`: the pill is not on
@@ -228,6 +304,8 @@ pub enum Island {
     Memory,
     Cpu,
     Gpu,
+    CpuHeat,
+    GpuHeat,
     Disk,
     Network,
     Ai,
@@ -251,6 +329,8 @@ impl Island {
         Island::Memory,
         Island::Cpu,
         Island::Gpu,
+        Island::CpuHeat,
+        Island::GpuHeat,
         Island::Disk,
         Island::Network,
         Island::Ai,
@@ -583,6 +663,26 @@ pub struct Bar {
     pub bits: bool,
     pub desktops: Desks,
     pub scrolling: Scrolling,
+    /// The graph on the processor and temperature islands.
+    pub graph: Graph,
+    /// Temperatures inside the processor island.
+    pub cpu_shows: CpuShows,
+    /// The load of the graphics card inside the processor island.
+    pub gpu_load: bool,
+    /// See `Level` for these.
+    #[serde(alias = "gpu_from", deserialize_with = "whole_percent")]
+    pub gpu_percent: u8,
+    #[serde(alias = "cpu_hides", deserialize_with = "whole_percent")]
+    pub cpu_percent: u8,
+    #[serde(deserialize_with = "whole_percent")]
+    pub disk_percent: u8,
+    #[serde(alias = "disk_level", deserialize_with = "whole_percent")]
+    pub light_percent: u8,
+    #[serde(alias = "disk_hot", deserialize_with = "whole_percent")]
+    pub hot_percent: u8,
+    /// One light for all drives instead of one for each.
+    pub disk_one: bool,
+    pub disk_blink: Blink,
     /// App ids. `None` until the first change: then the taskbar's own pins are used.
     pub pins: Option<Vec<String>>,
     pub hidden_apps: Vec<String>,
@@ -1271,6 +1371,16 @@ impl Default for Bar {
             bits: true,
             desktops: Desks::Dots,
             scrolling: Scrolling::Volume,
+            graph: Graph::Normal,
+            cpu_shows: CpuShows::Load,
+            gpu_load: false,
+            gpu_percent: 25,
+            cpu_percent: 0,
+            disk_percent: 0,
+            light_percent: 0,
+            hot_percent: 30,
+            disk_one: true,
+            disk_blink: Blink::Calm,
             pins: None,
             hidden_apps: vec![],
             always_show: vec![],
@@ -1697,6 +1807,20 @@ mod tests {
         let c = Config::parse(&toml::to_string_pretty(&c).unwrap());
         assert_eq!((c.status.hidden, c.status.seconds), (vec![Symbol::Sound], true));
         assert_eq!(Config::parse("[status]\nhidden = [\"toaster\"]\nseconds = true").status, Status { seconds: true, ..Default::default() });
+    }
+    #[test]
+    fn levels_understand_the_words_of_before() {
+        let read = |t: &str| toml::from_str::<Bar>(t).unwrap();
+        let b = read("gpu_from = \"half\"\ncpu_hides = \"never\"\ndisk_level = \"any\"\ndisk_hot = \"third\"\nmagnify = false");
+        assert_eq!((b.gpu_percent, b.cpu_percent, b.light_percent, b.hot_percent, b.disk_percent, b.magnify), (50, 0, 0, 30, 0, false));
+        let b = read("gpu_percent = 40\ndisk_percent = 500\nhot_percent = true");
+        assert_eq!((b.gpu_percent, b.disk_percent, b.hot_percent), (40, 100, 0));
+        assert_eq!(read(&toml::to_string(&b).unwrap()), b);
+        for l in [Level::Cpu, Level::Gpu, Level::Disk, Level::Light, Level::Hot] {
+            let mut b = Bar::default();
+            l.set(&mut b, 70);
+            assert_eq!(l.percent(&b), 70);
+        }
     }
     #[test]
     fn middle_click_keeps_the_old_default_and_remembers_the_choice() {
