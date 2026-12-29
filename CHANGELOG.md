@@ -3,6 +3,17 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## 0.7.0-light.9+v12
+
+A build of one's own: Smooth Light 0.6.1-light.9 by RuslanAdyghe, with the changes of Smooth 0.7.0 that fit to it, and these:
+
+- Temperatures and the load of the graphics card in the processor island, which comes and goes with an animation. The load is the one the
+  driver of NVIDIA tells.
+- A light for the drives, calm or live, for all of them or for each.
+- The islands of the processor and the disks can wait for a load, in percent.
+- A turning ring in the place of the button while a Bluetooth device or a VPN connects or leaves.
+- Speeds in MB/s, Start above its button and files by Everything from the start. "Clean memory" is left out.
+
 ## 0.6.1-light.9
 
 ### Fixed
