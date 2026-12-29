@@ -50,7 +50,9 @@ A picture of a view: `smooth --render settings-general out.png`.
 ## Publishing
 
 Raise the version in `Cargo.toml` (and `Cargo.lock`, by building), add a `## 0.7.0-nopp.N` part to `CHANGELOG.md`, push to `nopp`.
-GitHub builds it and puts it under Releases, and Smooth offers it. A push without a new number publishes nothing.
+GitHub builds it and leaves it as a draft under Releases. The owner tries it and clicks Publish release; only then does Smooth offer it.
+Until then every push builds the draft anew. Failed tests do not stop a draft, so read their results and tell the owner before publishing.
+Once a version is out, a push without a new number builds nothing.
 Only raise the number when the owner says to release. The number in front follows the original.
 
 ## Not tried on a real PC yet

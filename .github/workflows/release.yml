@@ -1,5 +1,6 @@
 name: release
-# A new version number in Cargo.toml on this branch builds that version and publishes it. Everything else is only stored.
+# A new version number in Cargo.toml on this branch builds that version and leaves it as a draft, which the owner publishes by hand.
+# Until then every push builds the draft anew. Once it is out, a push without a new number is only stored.
 on:
   push:
     branches: [nopp]
@@ -27,7 +28,7 @@ jobs:
           v=$(sed -n 's/^version = "\([0-9.]*-nopp\.[0-9]*\)"$/\1/p' Cargo.toml | head -1)
           test -n "$v"
           echo "tag=v$v" >> "$GITHUB_OUTPUT"
-          if gh api "repos/$GITHUB_REPOSITORY/releases" --paginate --jq '.[].tag_name' > tags.txt; then
+          if gh api "repos/$GITHUB_REPOSITORY/releases" --paginate --jq '.[] | select(.draft | not) | .tag_name' > tags.txt; then
             if grep -qx "v$v" tags.txt; then echo "new=no" >> "$GITHUB_OUTPUT"; else echo "new=yes" >> "$GITHUB_OUTPUT"; fi
           else
             exit 1
@@ -78,4 +79,10 @@ jobs:
         with:
           name: release
           path: out
-      - run: gh release view "$TAG" > /dev/null 2>&1 || gh release create "$TAG" out/smooth.exe out/SHA256SUMS.txt --target "$GITHUB_SHA" --title "Smooth ${TAG#v}" --notes-file out/notes.md
+      # One that is out is left alone, an older draft of the same version makes way.
+      - name: Leave it as a draft
+        run: |
+          gh api "repos/$GH_REPO/releases?per_page=100" --paginate --jq '.[] | select(.tag_name == env.TAG) | "\(.draft) \(.id)"' > there.txt
+          if grep -q '^false ' there.txt; then echo "$TAG is out already"; exit 0; fi
+          while read -r _ id; do gh api -X DELETE "repos/$GH_REPO/releases/$id"; done < there.txt
+          gh release create "$TAG" out/smooth.exe out/SHA256SUMS.txt --draft --target "$GITHUB_SHA" --title "Smooth ${TAG#v}" --notes-file out/notes.md
