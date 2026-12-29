@@ -3,7 +3,7 @@
 Only what is different from the original. For everything else see the
 [changes of Smooth](https://github.com/fursonek/smooth/blob/main/CHANGELOG.md).
 
-## Unreleased
+## 0.7.1-nopp.2
 
 - The speed of the drives beside the disk light: off, only when busy, or always.
 - The pill tells when Bluetooth headphones or speakers connect or disconnect, also by themselves, if "Small changes" is on. The list of devices shows it as well.
