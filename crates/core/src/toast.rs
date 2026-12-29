@@ -238,7 +238,7 @@ fn file(src: &str) -> Option<String> {
     let b = p.as_bytes();
     (b.len() > 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && b[2] == b'\\').then_some(p)
 }
-fn decode(s: &str) -> String {
+pub(crate) fn decode(s: &str) -> String {
     let b = s.as_bytes();
     let mut out = vec![];
     let mut i = 0;
