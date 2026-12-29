@@ -2427,7 +2427,7 @@ impl App {
             }
         });
     }
-    pub fn dropped(&mut self, h: isize, load: Load, at: (i32, i32), files: Vec<String>, text: Option<String>) {
+    pub fn dropped(&mut self, h: isize, load: Load, at: (i32, i32), files: Vec<String>, pictures: Vec<Vec<u8>>, text: Option<String>) {
         use smooth_core::stash::StashKind;
         let goal = self.index(h).and_then(|n| {
             let (x, y) = self.screens[n].desktop_point(at.0, at.1);
@@ -2457,6 +2457,8 @@ impl App {
         }
         if !files.is_empty() {
             self.keep(StashKind::Files(files));
+        } else if !pictures.is_empty() {
+            crate::jobs::bring(&self.link, pictures, text);
         } else if let Some(t) = text.filter(|t| !t.trim().is_empty()) {
             self.keep(StashKind::Text(t));
         }
