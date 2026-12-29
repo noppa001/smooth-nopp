@@ -958,7 +958,7 @@ fn pill(l: &mut List) {
     }
     l.toggle(tr("Small changes"), "Caps Lock, Num Lock, another sound output and Bluetooth headphones show for a moment", cfg.pill.changes, |c| c.pill.changes ^= true);
     if cfg.pill.changes {
-        l.pick("Small changes stay for", "One after the other when there are several", picks!(cfg.pill.changes_seconds, pill.changes_seconds; "2 s" => 2, "3 s" => 3, "5 s" => 5));
+        l.pick("Small changes stay for", "One after the other when there are several", picks!(cfg.pill.changes_seconds, pill.changes_seconds; "2 s" => 2, "3 s" => 3, "4 s" => 4, "5 s" => 5));
     }
 }
 
