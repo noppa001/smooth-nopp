@@ -207,6 +207,7 @@ Mute microphones = Disattiva i microfoni
 Microphone = Microfono
 Dark mode = Modalità scura
 Of Windows and the apps = Di Windows e delle app
+Project = Proietta
 Cast = Trasmetti
 Accessibility = Accessibilità
 In the background = In background

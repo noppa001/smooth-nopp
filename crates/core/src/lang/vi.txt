@@ -213,6 +213,7 @@ Mute microphones = Tắt tiếng micrô
 Microphone = Micrô
 Dark mode = Chế độ tối
 Of Windows and the apps = Của Windows và các ứng dụng
+Project = Chiếu
 Cast = Truyền
 Accessibility = Trợ năng
 In the background = Chạy nền

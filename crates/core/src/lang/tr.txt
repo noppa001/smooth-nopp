@@ -213,6 +213,7 @@ Mute microphones = Mikrofonları kapat
 Microphone = Mikrofon
 Dark mode = Koyu mod
 Of Windows and the apps = Windows ve uygulamalar için
+Project = Ekranlar
 Cast = Yansıt
 Accessibility = Erişilebilirlik
 In the background = Arka planda

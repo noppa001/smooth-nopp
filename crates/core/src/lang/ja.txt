@@ -211,6 +211,7 @@ Mute microphones = マイクをミュート
 Microphone = マイク
 Dark mode = ダーク モード
 Of Windows and the apps = Windows とアプリ
+Project = 表示モード
 Cast = キャスト
 Accessibility = アクセシビリティ
 In the background = バックグラウンド

@@ -211,6 +211,7 @@ Mute microphones = 将麦克风静音
 Microphone = 麦克风
 Dark mode = 深色模式
 Of Windows and the apps = 适用于 Windows 和应用
+Project = 投影
 Cast = 投屏
 Accessibility = 辅助功能
 In the background = 后台运行

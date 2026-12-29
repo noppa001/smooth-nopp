@@ -215,6 +215,7 @@ Mute microphones = Silenciar los micrófonos
 Microphone = Micrófono
 Dark mode = Modo oscuro
 Of Windows and the apps = De Windows y las aplicaciones
+Project = Pantallas
 Cast = Proyectar
 Accessibility = Accesibilidad
 In the background = En segundo plano

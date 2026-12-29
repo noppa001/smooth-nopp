@@ -208,6 +208,7 @@ Mute microphones = Ztlumit mikrofony
 Microphone = Mikrofon
 Dark mode = Tmavý režim
 Of Windows and the apps = Pro Windows a aplikace
+Project = Promítat
 Cast = Vysílat
 Accessibility = Usnadnění
 In the background = Na pozadí

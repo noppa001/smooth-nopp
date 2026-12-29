@@ -212,6 +212,7 @@ Mute microphones = Desativar microfones
 Microphone = Microfone
 Dark mode = Modo escuro
 Of Windows and the apps = Do Windows e dos aplicativos
+Project = Projetar
 Cast = Transmitir
 Accessibility = Acessibilidade
 In the background = Em segundo plano

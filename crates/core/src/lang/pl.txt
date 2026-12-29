@@ -207,6 +207,7 @@ Mute microphones = Wycisz mikrofony
 Microphone = Mikrofon
 Dark mode = Tryb ciemny
 Of Windows and the apps = Systemu Windows i aplikacji
+Project = Wyświetlaj
 Cast = Rzutuj
 Accessibility = Dostępność
 In the background = W tle

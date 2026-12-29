@@ -210,6 +210,7 @@ Mute microphones = 마이크 음소거
 Microphone = 마이크
 Dark mode = 다크 모드
 Of Windows and the apps = Windows 및 앱
+Project = 프로젝트
 Cast = 캐스트
 Accessibility = 접근성
 In the background = 백그라운드에서 실행 중

@@ -209,6 +209,7 @@ Mute microphones = Отключить микрофоны
 Microphone = Микрофон
 Dark mode = Тёмный режим
 Of Windows and the apps = Для Windows и приложений
+Project = Экраны
 Cast = Трансляция
 Accessibility = Доступность
 In the background = В фоне

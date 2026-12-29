@@ -162,6 +162,7 @@ pub fn tile(t: Tile) -> (char, &'static str) {
         Tile::BatterySaver => (g::LEAF, tr("Battery saver")),
         Tile::Microphones => (g::MIC_OFF, tr("Mute microphones")),
         Tile::Cast => (g::CAST, tr("Cast")),
+        Tile::Project => (g::SCREEN, tr("Project")),
         Tile::Accessibility => (g::ACCESS, tr("Accessibility")),
     }
 }
@@ -178,6 +179,7 @@ fn page(t: Tile) -> Act {
         Tile::Airplane => "ms-settings:network-airplanemode",
         Tile::Hotspot => smooth_platform::hotspot::PAGE,
         Tile::BatterySaver => "ms-settings:batterysaver",
+        Tile::Project => "ms-settings:display",
         Tile::Accessibility => "ms-settings:easeofaccess",
         _ => return Act::Open(What::Settings(Page::Quick)),
     };
@@ -425,6 +427,7 @@ fn small_tile(ui: &mut Ui, r: Rect, t: Tile) {
             (st.sound.quiet, st.sound.quiet.map_or(page(t), |on| Act::Quiet(!on)))
         }
         Tile::Cast => (None, Act::Url("ms-settings-connectabledevices:devicediscovery".into())),
+        Tile::Project => (None, Act::Url(smooth_platform::util::system("DisplaySwitch.exe"))),
         Tile::Accessibility => (None, page(t)),
         _ => return,
     };
@@ -1011,6 +1014,18 @@ mod tests {
         st.sound.sessions = vec![smooth_platform::audio::Session { exe: String::new(), volume: 0.5, muted: false, playing: true }; 10];
         assert_eq!(size(&st, ctx, Quick::Main), closed);
         assert_eq!(session_height(&st), 560.0);
+    }
+    #[test]
+    fn project_opens_the_windows_chooser_and_offers_display_settings() {
+        use crate::ui::tests::{screen, state, Easel};
+        let mut st = state();
+        st.cfg.quick.tiles = vec![Tile::Project];
+        let ctx = screen(1080.0);
+        let out = Easel::new().draw(&st, ctx, size(&st, ctx, Quick::Main), |ui| draw(ui, Quick::Main));
+        let spot = out.spots.iter().find(|s| s.label == tr("Project")).unwrap();
+        assert!(matches!(spot.role, Role::Button));
+        assert!(matches!(&spot.act, Act::Url(path) if path == &smooth_platform::util::system("DisplaySwitch.exe")));
+        assert!(matches!(&spot.alt, Act::Url(url) if url == "ms-settings:display"));
     }
     #[test]
     fn every_tile_that_was_chosen_is_there_and_answers() {
