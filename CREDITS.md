@@ -16,7 +16,6 @@ Smooth nopp is an unofficial, modified version. Nearly all of it was made by oth
 - [avram-florin](https://github.com/fursonek/smooth/pull/779): how notifications are read
 - [Tanuj-Sood](https://github.com/fursonek/smooth/pull/11): lyrics, mouse battery, own widgets, unit conversions
 - [SinghZoren](https://github.com/fursonek/smooth/pull/119): logos and rings for AI limits
-- [MihCWats](https://github.com/fursonek/smooth/pull/1800): the bar keeps still while the volume changes
 - [sTim1312](https://github.com/sTim1312): temperatures
 - adame: the T3 Code chat
 

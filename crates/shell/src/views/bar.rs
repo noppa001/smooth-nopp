@@ -1496,48 +1496,14 @@ fn music_keys(ui: &mut Ui, st: &State, t: &smooth_platform::media::Track, room: 
 }
 fn pill(f: &mut Flow, st: &State, ctx: Ctx) {
     let now = st.pill(ctx.monitor);
-    let level = matches!(now, Pill::Volume | Pill::Light);
-    let wide = if level || matches!(now, Pill::Keyboard | Pill::Hint) {
+    let wide = if matches!(now, Pill::Volume | Pill::Light | Pill::Keyboard | Pill::Hint) {
         let mut below = Flow { ui: None, sh: f.sh, c: f.c, x: 0.0, h: f.h, open: None, parts: vec![], only: None };
         tells(&mut below, st, ctx, st.pill_below(ctx.monitor), 0.0);
         below.x.ceil()
     } else {
         0.0
     };
-    // Where there was nothing, it has to come out anyway.
-    let nothing = st.cfg.pill.at_rest == AtRest::Nothing && st.pill_below(ctx.monitor) == Pill::Idle;
-    if level && !nothing && wide - 46.0 - behind(f) < LINE {
-        let side = (wide - PILL_H).max(0.0) / 2.0;
-        f.gap(side);
-        round_level(f, st, now);
-        f.gap(side);
-    } else {
-        tells(f, st, ctx, now, wide);
-    }
-}
-/// The shortest line that still shows how much. Below that a ring does.
-const LINE: f32 = 40.0;
-/// What the number behind the line takes.
-fn behind(f: &Flow) -> f32 {
-    29.0 + f.wide("100%", 13.0, 600).ceil()
-}
-/// How loud or bright it is, as round as it gets: for a pill that has no room for a line.
-fn round_level(f: &mut Flow, st: &State, what: Pill) {
-    let c = f.c;
-    let v = match (&what, &st.louder) {
-        (Pill::Light, _) => st.light.map_or(0.0, |l| l.0),
-        (_, Some((_, v))) => *v,
-        _ if st.sound.muted => 0.0,
-        _ => st.sound.volume,
-    };
-    f.add(PILL_H, |ui, r| {
-        ui.p.ring(r.cx(), r.cy(), 16.0, 2.6, v, c.accent, c.track);
-        match (&what, &st.louder) {
-            (Pill::Light, _) => ui.p.icon(g::SUN, r, 15.0, c.text),
-            (_, Some((id, _))) => ui.picture(&IconRef::App(id.clone()), r.center(16.0, 16.0)),
-            _ => ui.p.icon(volume_glyph(st), r, 15.0, c.text),
-        }
-    });
+    tells(f, st, ctx, now, wide);
 }
 /// What comes up only for a moment stays as `wide` as what was there, as far as it can, so that the neighbours keep their places.
 fn tells(f: &mut Flow, st: &State, ctx: Ctx, what: Pill, wide: f32) {
@@ -1820,8 +1786,8 @@ fn hint(f: &mut Flow, glyph: char, what: &str, how: &str, wide: f32) {
 /// A line that shows how much, and the number.
 fn level(f: &mut Flow, v: f32, wide: f32) {
     let c = f.c;
-    let room = wide - f.x - behind(f);
-    f.add(if room < LINE { 130.0 } else { room }, |ui, r| {
+    let room = wide - f.x - 29.0 - f.wide("100%", 13.0, 600).ceil();
+    f.add(if room < 80.0 { 130.0 } else { room }, |ui, r| {
         let b = rect(r.x, r.cy() - 3.0, r.w, 6.0);
         ui.p.fill(b, 3.0, c.track);
         ui.p.fill(rect(b.x, b.y, (b.w * v).max(if v > 0.0 { 6.0 } else { 0.0 }), b.h), 3.0, c.accent);
@@ -1947,34 +1913,19 @@ mod tests {
     #[test]
     fn the_pill_keeps_its_width_while_the_volume_is_turned() {
         use super::*;
-        use smooth_core::feeds::{Sky, Weather};
         let gfx = smooth_compose::Gfx::fonts().unwrap();
         let mut st = State::new(Default::default(), plain());
         let wide = |st: &State| size(st, &gfx, crate::ui::tests::screen(1080.0), Island::Pill).0;
-        let soon = Some(std::time::Instant::now() + std::time::Duration::from_secs(60));
-        let check = |st: &mut State, what: &str| {
-            let rest = wide(st);
-            st.volume_until = soon;
-            assert_eq!(wide(st), rest, "volume over {what}");
-            st.louder = Some(("some.exe".into(), 0.5));
-            assert_eq!(wide(st), rest, "volume of an app over {what}");
-            (st.volume_until, st.louder, st.light) = (None, None, soon.map(|t| (0.4, t)));
-            assert_eq!(wide(st), rest, "brightness over {what}");
-            st.light = None;
-        };
-        for rest in [AtRest::Greeting, AtRest::Date, AtRest::Dot] {
-            st.cfg.pill.at_rest = rest;
-            check(&mut st, &format!("{rest:?}"));
-        }
-        st.cfg.pill.at_rest = AtRest::Weather;
-        for sky in [Sky::Fog, Sky::Clear, Sky::Partly] {
-            st.weather = Some(Weather { at: (Date::new(2026, 5, 14), 989), temp: -7.0, feels: -9.0, wind: 14.0, humidity: 62.0, sky, day: true, air: None, hours: vec![], days: vec![] });
-            check(&mut st, &format!("{sky:?}"));
-        }
-        st.cfg.pill.at_rest = AtRest::Words;
-        for name in ["Hi", "Ada", "Back at two", "A name that takes a good deal more room"] {
+        for name in ["Ada", "A name that takes a good deal more room"] {
             st.cfg.pill.words = name.into();
-            check(&mut st, name);
+            st.cfg.pill.at_rest = AtRest::Words;
+            let rest = wide(&st);
+            st.volume_until = Some(std::time::Instant::now() + std::time::Duration::from_secs(60));
+            assert!(wide(&st) >= rest - 0.5, "{name}");
+            if rest > 200.0 {
+                assert!((wide(&st) - rest).abs() <= 1.0, "{} is not {rest}", wide(&st));
+            }
+            st.volume_until = None;
         }
     }
     #[test]
