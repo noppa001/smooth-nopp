@@ -7,7 +7,7 @@ Only what is different from the original. For everything else see the
 
 - The speed of the drives beside the disk light: off, only when busy, or always.
 - The pill tells when Bluetooth headphones or speakers connect or disconnect, also by themselves, if "Small changes" is on. The list of devices shows it as well.
-- Small news in the pill wait for each other, instead of one hiding the other.
+- Small news in the pill wait for each other, instead of one hiding the other. How long each stays can be chosen: 2, 3 or 5 seconds.
 - The volume and the brightness show in the pill as in the original again, with a line that may make a short pill wider.
 
 ## 0.7.1-nopp.1

@@ -1020,6 +1020,8 @@ pub struct PillCfg {
     pub brightness: bool,
     /// Caps Lock, Num Lock and another sound output show for a moment.
     pub changes: bool,
+    /// How many seconds each of them stays.
+    pub changes_seconds: u32,
     pub music: bool,
     /// Players whose music it leaves out, by the names Windows has for them.
     pub quiet: Vec<String>,
@@ -1417,7 +1419,7 @@ impl Default for Status {
 }
 impl Default for PillCfg {
     fn default() -> Self {
-        Self { at_rest: AtRest::Greeting, words: String::new(), brightness: true, changes: false, music: true, quiet: vec![], keys: true, progress: false, player: false, lyrics: false }
+        Self { at_rest: AtRest::Greeting, words: String::new(), brightness: true, changes: false, changes_seconds: 2, music: true, quiet: vec![], keys: true, progress: false, player: false, lyrics: false }
     }
 }
 impl Default for Home {
@@ -1666,6 +1668,7 @@ impl Config {
             self.look.accent.clear();
         }
         self.alerts.seconds = self.alerts.seconds.clamp(2, 60);
+        self.pill.changes_seconds = self.pill.changes_seconds.clamp(1, 15);
         self.home.focus_minutes = self.home.focus_minutes.clamp(1, 240);
         self.widgets.truncate(12);
         for w in &mut self.widgets {

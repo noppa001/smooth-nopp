@@ -211,8 +211,6 @@ fn replace_pictures(have: &mut HashMap<isize, Rc<Bitmap>>, new: Vec<(isize, os::
 
 /// So long after news about a Bluetooth device another sound output is no news of its own.
 const DEVICE_NEWS: Duration = Duration::from_secs(8);
-/// How long the pill tells about something small.
-const HINT: Duration = Duration::from_millis(1800);
 /// About the batteries of Bluetooth devices.
 struct Devices {
     /// Whether Windows tells about those that come and go.
@@ -2867,7 +2865,8 @@ impl App {
         if self.st.cfg.pill.changes {
             let now = Instant::now();
             let new = Hint { glyph, what: what.into(), how, turns, until: now };
-            self.hints.say(&mut self.st.hint, new, if turns { Duration::from_secs(15) } else { HINT }, urgent, now);
+            let lasts = if turns { Duration::from_secs(15) } else { self.hint_lasts() };
+            self.hints.say(&mut self.st.hint, new, lasts, urgent, now);
             // Not while it waits for another one.
             if let Some(h) = self.st.hint.take_if(|h| h.what == what) {
                 self.st.hush();
@@ -2875,6 +2874,10 @@ impl App {
             }
             self.dirty |= topic::PILL;
         }
+    }
+    /// How long the pill tells about something small.
+    fn hint_lasts(&self) -> Duration {
+        Duration::from_secs(self.st.cfg.pill.changes_seconds as u64)
     }
     /// What is to be said next, once the pill has nothing else to show for a moment.
     fn next_hint(&mut self) {
@@ -2897,7 +2900,7 @@ impl App {
         if gone.and_then(|g| self.st.net.owner(&g).map(|b| !news(b))) == Some(true) {
             if self.st.cfg.pill.changes {
                 let hint = Hint { glyph, what: d.name.clone(), how: "", turns: false, until: Instant::now() };
-                self.hints.wait(hint, HINT, Instant::now() + Duration::from_millis(2500));
+                self.hints.wait(hint, self.hint_lasts(), Instant::now() + Duration::from_millis(2500));
                 self.later(Tick::Hint, 2550);
             }
             return;

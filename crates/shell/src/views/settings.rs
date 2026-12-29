@@ -449,6 +449,7 @@ fn keys_of(p: Page) -> &'static [&'static str] {
             "pill.at_rest",
             "pill.brightness",
             "pill.changes",
+            "pill.changes_seconds",
             "bar.stats_together",
             "bar.main_only",
             "bar.wallpaper_engine",
@@ -955,6 +956,9 @@ fn pill(l: &mut List) {
         l.toggle(tr("Brightness"), tr("The pill shows it instead of the Windows bubble"), cfg.pill.brightness, |c| c.pill.brightness ^= true);
     }
     l.toggle(tr("Small changes"), "Caps Lock, Num Lock, another sound output and Bluetooth headphones show for a moment", cfg.pill.changes, |c| c.pill.changes ^= true);
+    if cfg.pill.changes {
+        l.pick("Small changes stay for", "One after the other when there are several", picks!(cfg.pill.changes_seconds, pill.changes_seconds; "2 s" => 2, "3 s" => 3, "5 s" => 5));
+    }
 }
 
 fn apps(l: &mut List) {
