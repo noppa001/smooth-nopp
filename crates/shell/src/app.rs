@@ -949,6 +949,7 @@ impl App {
             one: b.disk_one,
             lamps,
             show: Level::Disk.load(b),
+            speed: b.disk_speed,
         });
         if watch != self.watching {
             self.watching = watch;
@@ -2049,8 +2050,9 @@ impl App {
             Msg::Lights(l, busy) => {
                 // Not what was on its way when nobody wanted it any more.
                 if self.watching.is_some() {
-                    // Another number of lights makes the island wider, which concerns the whole bar.
-                    self.dirty |= if st.lights.iter().map(|l| l.letter).eq(l.iter().map(|l| l.letter)) && st.disk_busy == busy { topic::LIGHTS } else { topic::STATS };
+                    // Another number of lights, or a speed beside them, makes the island wider, which concerns the whole bar.
+                    let same = |l: &os::stats::Light| (l.letter, l.speed.is_some());
+                    self.dirty |= if st.lights.iter().map(same).eq(l.iter().map(same)) && st.disk_busy == busy { topic::LIGHTS } else { topic::STATS };
                     (st.lights, st.disk_busy) = (l, busy);
                 }
             }

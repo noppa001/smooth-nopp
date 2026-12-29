@@ -80,7 +80,7 @@ pub fn run(args: &[String]) -> Result<()> {
         st.gpu_on = !has("idle");
         st.gpu_fade = val("fade").and_then(|v| v.parse().ok());
         if has("one") {
-            st.lights = vec![os::stats::Light { letter: ' ', lit: true, hot: has("hot") }];
+            st.lights = vec![os::stats::Light { letter: ' ', lit: true, hot: has("hot"), speed: has("speed").then_some(245e6) }];
         }
         if has("lights") {
             st.cfg.bar.disk = smooth_core::config::DiskShows::Lights;
@@ -1255,7 +1255,7 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
         volts: Some(1040),
     });
     st.gpu = (0..60).map(|i| 0.2 + 0.15 * (i as f32 * 0.2).cos().abs()).collect();
-    let light = |letter, lit, hot| os::stats::Light { letter, lit, hot };
+    let light = |letter, lit, hot| os::stats::Light { letter, lit, hot, speed: None };
     st.lights = vec![light('C', true, false), light('E', false, false), light('F', true, true)];
     st.heat = [0.5, 0.45].map(|t| (0..60).map(|i| t + 0.08 * (i as f32 * 0.2).sin().abs()).collect());
     st.traffic = (0..60).map(|i| (6e5 + 5e5 * (i as f32 * 0.3).sin(), 1e5 + 8e4 * (i as f32 * 0.5).cos())).collect();

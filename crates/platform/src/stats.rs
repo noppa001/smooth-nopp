@@ -583,6 +583,8 @@ pub struct Light {
     pub lit: bool,
     /// Under heavy load.
     pub hot: bool,
+    /// Bytes a second that are read and written.
+    pub speed: Option<f64>,
 }
 struct Watched {
     letter: char,
@@ -591,6 +593,9 @@ struct Watched {
     done: u32,
     /// Idle time and clock at the last looks.
     times: std::collections::VecDeque<(i64, i64)>,
+    /// Bytes read and written, with the clock of that moment, and how many a second it were from one to the next.
+    moved: Option<(i64, i64)>,
+    speed: f64,
 }
 /// Looks at the drives. Asks only what Windows counts anyway: that reads nothing from them.
 #[derive(Default)]
@@ -611,7 +616,7 @@ impl Lights {
                     continue;
                 }
                 let known = old.iter().position(|d| d.number == number).map(|i| old.swap_remove(i));
-                self.drives.push(known.map_or_else(|| Watched { letter, number, done: 0, times: Default::default() }, |d| Watched { letter, ..d }));
+                self.drives.push(known.map_or_else(|| Watched { letter, number, done: 0, times: Default::default(), moved: None, speed: 0.0 }, |d| Watched { letter, ..d }));
             }
         }
         let mut most = 0.0f32;
@@ -621,6 +626,7 @@ impl Lights {
             .filter_map(|d| {
                 let p = ask::<DISK_PERFORMANCE>(&format!(r"\\.\PhysicalDrive{}", d.number), IOCTL_DISK_PERFORMANCE)?;
                 let (light, load) = d.light(p.ReadCount.wrapping_add(p.WriteCount), (p.IdleTime, p.QueryTime), level, hot, looks);
+                let light = Light { speed: Some(d.flow(p.BytesRead.wrapping_add(p.BytesWritten), p.QueryTime)), ..light };
                 most = most.max(load);
                 Some(light)
             })
@@ -638,7 +644,21 @@ impl Watched {
         }
         let worked = !first && done != self.done;
         self.done = done;
-        (Light { letter: self.letter, lit: if level > 0.0 { load >= level } else { worked }, hot: load >= hot }, load)
+        (Light { letter: self.letter, lit: if level > 0.0 { load >= level } else { worked }, hot: load >= hot, speed: None }, load)
+    }
+    /// A new number about once a second, however often somebody looks: one that changes faster cannot be read. `now` counts tenths
+    /// of a microsecond.
+    fn flow(&mut self, bytes: i64, now: i64) -> f64 {
+        const SECOND: i64 = 10_000_000;
+        match self.moved {
+            Some((_, at)) if (0..SECOND * 9 / 10).contains(&(now - at)) => {}
+            was => {
+                // After a drive was taken out and another has its number, both may be less.
+                self.speed = was.filter(|w| now > w.1).map_or(0.0, |w| (bytes - w.0).max(0) as f64 * SECOND as f64 / (now - w.1) as f64);
+                self.moved = Some((bytes, now));
+            }
+        }
+        self.speed
     }
 }
 
@@ -678,24 +698,38 @@ mod tests {
     }
     #[test]
     fn a_light_follows_work_or_the_level() {
-        let mut d = Watched { letter: 'C', number: 0, done: 0, times: Default::default() };
+        let mut d = Watched { letter: 'C', number: 0, done: 0, times: Default::default(), moved: None, speed: 0.0 };
         // The first look has nothing to compare with.
         assert!(!d.light(900, (0, 0), 0.0, 0.8, 8).0.lit);
         assert!(d.light(901, (100, 100), 0.0, 0.8, 8).0.lit);
         assert!(!d.light(901, (200, 200), 0.0, 0.8, 8).0.lit);
-        let mut d = Watched { letter: 'C', number: 0, done: 0, times: Default::default() };
+        let mut d = Watched { letter: 'C', number: 0, done: 0, times: Default::default(), moved: None, speed: 0.0 };
         d.light(0, (0, 0), 0.5, 0.8, 8);
         assert!(!d.light(9, (60, 100), 0.5, 0.8, 8).0.lit);
-        assert_eq!(d.light(99, (60, 200), 0.5, 0.8, 8).0, Light { letter: 'C', lit: true, hot: false });
+        assert_eq!(d.light(99, (60, 200), 0.5, 0.8, 8).0, Light { letter: 'C', lit: true, hot: false, speed: None });
         // An old burst is forgotten after a second.
         for i in 1..=9 {
             d.light(99, (60 + i * 100, 200 + i * 100), 0.5, 0.8, 8);
         }
         assert!(!d.light(99, (1060, 1200), 0.5, 0.8, 8).0.lit);
-        let mut d = Watched { letter: 'C', number: 0, done: 0, times: Default::default() };
+        let mut d = Watched { letter: 'C', number: 0, done: 0, times: Default::default(), moved: None, speed: 0.0 };
         d.light(0, (0, 0), 0.0, 0.3, 1);
         assert!(!d.light(9, (80, 100), 0.0, 0.3, 1).0.hot);
         assert!(d.light(19, (140, 200), 0.0, 0.3, 1).0.hot);
+    }
+    #[test]
+    fn the_speed_of_a_drive_changes_once_a_second() {
+        let mut d = Watched { letter: 'C', number: 0, done: 0, times: Default::default(), moved: None, speed: 0.0 };
+        let second = 10_000_000;
+        assert_eq!(d.flow(5_000, 0), 0.0, "nothing to compare with");
+        assert_eq!(d.flow(9_000, second / 8), 0.0);
+        assert_eq!(d.flow(1_005_000, second), 1_000_000.0);
+        assert_eq!(d.flow(9_005_000, second + second / 8), 1_000_000.0);
+        assert_eq!(d.flow(9_005_000, 3 * second), 4_000_000.0);
+        assert_eq!(d.flow(9_005_000, 5 * second), 0.0);
+        // Another drive.
+        assert_eq!(d.flow(10, 2), 0.0);
+        assert_eq!(d.flow(1010, 2 + second), 1000.0);
     }
     /// Not a test of what is right but of what is left behind: `cargo test -- --ignored soak --nocapture`.
     #[test]

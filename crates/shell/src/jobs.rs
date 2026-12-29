@@ -1,7 +1,7 @@
 //! Work done away from the interface: files, network, pictures. Each job sends its result back.
 use smooth_core::agents::{Agent, ChatMessage, Project, ProviderOption};
 use smooth_core::color::Color;
-use smooth_core::config::{Config, Tool, WidgetCfg};
+use smooth_core::config::{Config, DiskSpeed, Tool, WidgetCfg};
 use smooth_core::date::{self, Date};
 use smooth_core::feeds::{self, Town, Weather};
 use smooth_core::i18n::tr;
@@ -445,6 +445,7 @@ pub struct Watch {
     pub lamps: bool,
     /// How busy a drive has to be for the island to show, 0–1.
     pub show: f32,
+    pub speed: DiskSpeed,
 }
 /// Watches the drives while it is told to, and tells only what changes.
 pub fn lights(link: &Link) -> Sender<Option<Watch>> {
@@ -458,6 +459,7 @@ pub fn lights(link: &Link) -> Sender<Option<Watch>> {
         // The island stays a while, so that the bar does not keep moving.
         const STAY: Duration = Duration::from_secs(10);
         let mut busy: Option<Instant> = None;
+        let mut fast: std::collections::HashMap<char, Instant> = Default::default();
         // Calm: a look every two seconds, and between two looks the light goes off and on by itself, faster for a drive with hardly a pause.
         const LOOK: u64 = 2000;
         let mut seen: Vec<os::stats::Light> = vec![];
@@ -470,7 +472,7 @@ pub fn lights(link: &Link) -> Sender<Option<Watch>> {
             match next {
                 Ok(w) => {
                     watch = w;
-                    (lights, told, busy) = Default::default();
+                    (lights, told, busy, fast) = Default::default();
                     (step, steps) = (0, 1);
                 }
                 Err(Disconnected) => return,
@@ -485,6 +487,13 @@ pub fn lights(link: &Link) -> Sender<Option<Watch>> {
                 seen = if w.lamps { all } else { vec![] };
                 if w.one && w.lamps {
                     seen = together(&seen);
+                }
+                for l in &mut seen {
+                    if l.lit && l.hot {
+                        fast.insert(l.letter, Instant::now());
+                    }
+                    let shown = w.speed == DiskSpeed::Always || w.speed == DiskSpeed::Busy && fast.get(&l.letter).is_some_and(|t| t.elapsed() < STAY);
+                    l.speed = l.speed.filter(|_| shown);
                 }
                 steps = blinks(w.live, &seen);
             }
@@ -501,7 +510,7 @@ pub fn lights(link: &Link) -> Sender<Option<Watch>> {
 
 /// One light that stands for all drives.
 fn together(seen: &[os::stats::Light]) -> Vec<os::stats::Light> {
-    vec![os::stats::Light { letter: ' ', lit: seen.iter().any(|l| l.lit), hot: seen.iter().any(|l| l.lit && l.hot) }]
+    vec![os::stats::Light { letter: ' ', lit: seen.iter().any(|l| l.lit), hot: seen.iter().any(|l| l.lit && l.hot), speed: Some(seen.iter().filter_map(|l| l.speed).sum()) }]
 }
 /// Into how many parts, on and off in turn, the time between two looks is cut.
 fn blinks(live: bool, seen: &[os::stats::Light]) -> u64 {
@@ -515,14 +524,14 @@ fn blinks(live: bool, seen: &[os::stats::Light]) -> u64 {
 }
 #[test]
 fn a_busy_drive_blinks_faster() {
-    let l = |lit, hot| os::stats::Light { letter: 'C', lit, hot };
+    let l = |lit, hot| os::stats::Light { letter: 'C', lit, hot, speed: Some(1.5) };
     assert_eq!(blinks(false, &[l(false, false)]), 1);
     assert_eq!(blinks(false, &[l(true, false), l(false, true)]), 2);
     assert_eq!(blinks(false, &[l(true, false), l(true, true)]), 8);
     assert_eq!(blinks(true, &[l(true, true)]), 1);
     // Heavy load below the level of the light is none for the one light either.
     let one = together(&[l(true, false), l(false, true)]);
-    assert!(one.len() == 1 && one[0].lit && !one[0].hot);
+    assert!(one.len() == 1 && one[0].lit && !one[0].hot && one[0].speed == Some(3.0));
 }
 
 static APPS: AtomicU64 = AtomicU64::new(0);

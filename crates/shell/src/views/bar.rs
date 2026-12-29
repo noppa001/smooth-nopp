@@ -696,6 +696,11 @@ fn lamps(f: &mut Flow, st: &State) {
             f.gap(4.0);
             f.text(&l.letter.to_string(), 12.5, 600, c.dim);
         }
+        if let Some(v) = l.speed {
+            f.gap(4.0);
+            // Always in bytes: only connections are sold in bits.
+            f.sized(&format!("{}{}", bytes(v as u64), tr("/s")), "88.8 MB/s", 12.5, 400, c.text);
+        }
     }
 }
 /// One of the things that measure the computer, as short as it goes. The rest is in its panel.

@@ -428,6 +428,7 @@ fn keys_of(p: Page) -> &'static [&'static str] {
             "bar.disk_percent",
             "bar.disk_one",
             "bar.disk_blink",
+            "bar.disk_speed",
             "bar.light_percent",
             "bar.hot_percent",
             "bar.graph",
@@ -846,6 +847,7 @@ fn islands(l: &mut List) {
             if cfg.bar.disk == DiskShows::Lights {
                 l.pick("Disk lights", "", picks!(cfg.bar.disk_one, bar.disk_one; "One for all" => true, "One per drive" => false));
                 l.pick("Disk lights blink", "Calm: slow, fast when busy. Live: every read and write", picks!(cfg.bar.disk_blink, bar.disk_blink; "Calm" => Blink::Calm, "Live" => Blink::Live));
+                l.pick("Speed beside the disk light", "When busy: from the load where it turns red, and for 10 seconds after", picks!(cfg.bar.disk_speed, bar.disk_speed; "Off" => DiskSpeed::Off, "When busy" => DiskSpeed::Busy, "Always" => DiskSpeed::Always));
                 l.level("Disk light on from", "How busy a drive has to be", Level::Light);
                 l.level("Disk light red and fast from", "", Level::Hot);
             }

@@ -96,6 +96,10 @@ choice!(
     DiskShows { Free, Activity, Lights }
 );
 choice!(
+    /// Whether how much is read and written stands beside a light of the drives. `Busy`: only under heavy load, and for a while after.
+    DiskSpeed { Off, Busy, Always }
+);
+choice!(
     /// How a light of the drives blinks: a second on and a second off while there is work, or with every read and write.
     Blink { Calm, Live }
 );
@@ -685,6 +689,7 @@ pub struct Bar {
     /// One light for all drives instead of one for each.
     pub disk_one: bool,
     pub disk_blink: Blink,
+    pub disk_speed: DiskSpeed,
     /// App ids. `None` until the first change: then the taskbar's own pins are used.
     pub pins: Option<Vec<String>>,
     pub hidden_apps: Vec<String>,
@@ -1384,6 +1389,7 @@ impl Default for Bar {
             hot_percent: 30,
             disk_one: true,
             disk_blink: Blink::Calm,
+            disk_speed: DiskSpeed::Off,
             pins: None,
             hidden_apps: vec![],
             always_show: vec![],
