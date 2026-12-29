@@ -1,6 +1,8 @@
 //! Reads calendars in iCalendar form and lists what happens between two days.
 use crate::date::{Date, DAY};
 use std::collections::{BinaryHeap, HashSet};
+use std::io::Read;
+use std::path::Path;
 
 /// More than anybody has, but a file from the internet can say anything: that ten thousand things happen every day,
 /// say, with a novel for a title.
@@ -284,6 +286,29 @@ fn unfold(text: &str) -> String {
         }
     }
     out
+}
+
+/// Read a local calendar, including files saved as Unicode by Windows editors.
+/// Use the same size limit as a calendar from the web. Never parse half of a file.
+pub fn read_file(path: &Path, most: usize) -> Option<String> {
+    let mut b = Vec::new();
+    std::fs::File::open(path).ok()?.take((most as u64).saturating_add(1)).read_to_end(&mut b).ok()?;
+    if b.len() > most {
+        return None;
+    }
+    if b.starts_with(&[0xff, 0xfe]) || b.starts_with(&[0xfe, 0xff]) {
+        let little = b[0] == 0xff;
+        let (pairs, tail) = b[2..].as_chunks::<2>();
+        if !tail.is_empty() {
+            return None;
+        }
+        let units = pairs.iter().map(|&pair| if little { u16::from_le_bytes(pair) } else { u16::from_be_bytes(pair) });
+        return char::decode_utf16(units).collect::<Result<String, _>>().ok();
+    }
+    if b.starts_with(&[0xef, 0xbb, 0xbf]) {
+        b.drain(..3);
+    }
+    String::from_utf8(b).ok()
 }
 
 /// Everything touching `from..to` (days, `to` excluded). `to_local` turns UTC seconds into local ones.
@@ -571,6 +596,39 @@ mod tests {
     fn list(body: &str, from: Date, days: i64) -> Vec<(String, String)> {
         let t = format!("BEGIN:VCALENDAR\r\n{}\r\nEND:VCALENDAR", body.replace('\n', "\r\n"));
         events(&t, from, from.add(days), &|u| u + 3600).into_iter().map(|e| (e.title, format!("{} {}", Date::of(e.start).key(), crate::date::clock(crate::date::minutes(e.start), true)))).collect()
+    }
+    #[test]
+    fn local_calendars_saved_with_a_unicode_bom_are_read() {
+        let path = std::env::temp_dir().join(format!("smooth-calendar-encoding-{}.ics", std::process::id()));
+        let text = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:test\r\nSUMMARY:Lịch 🗓️\r\nDTSTAMP:20261220T080000Z\r\nDTSTART:20261224T130000\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
+        let day = Date::new(2026, 12, 24);
+        let encodings = [
+            text.as_bytes().to_vec(),
+            [vec![0xef, 0xbb, 0xbf], text.as_bytes().to_vec()].concat(),
+            [vec![0xff, 0xfe], text.encode_utf16().flat_map(u16::to_le_bytes).collect()].concat(),
+            [vec![0xfe, 0xff], text.encode_utf16().flat_map(u16::to_be_bytes).collect()].concat(),
+        ];
+        for (i, bytes) in encodings.iter().enumerate() {
+            std::fs::write(&path, bytes).unwrap();
+            let got = read_file(&path, 1 << 20).map(|s| events(&s, day, day.add(1), &|u| u)).unwrap_or_default();
+            assert_eq!(got.len(), 1, "encoding {i}");
+            assert_eq!(got[0].title, "Lịch 🗓️");
+            assert_eq!(got[0].start, day.days() * DAY + 13 * 3600);
+        }
+        std::fs::remove_file(path).unwrap();
+    }
+    #[test]
+    fn bad_or_oversized_local_calendars_are_not_partially_read() {
+        let path = std::env::temp_dir().join(format!("smooth-calendar-invalid-{}.ics", std::process::id()));
+        for bytes in [&[0xff, 0xfe, b'A'][..], &[0xfe, 0xff, 0xd8, 0x00], &[0xff, 0xff]] {
+            std::fs::write(&path, bytes).unwrap();
+            assert_eq!(read_file(&path, 32), None);
+        }
+        std::fs::write(&path, b"123456789").unwrap();
+        assert_eq!(read_file(&path, 8), None);
+        assert_eq!(read_file(&path, 9).as_deref(), Some("123456789"));
+        std::fs::remove_file(&path).unwrap();
+        assert_eq!(read_file(&path, 9), None);
     }
     #[test]
     fn finds_the_address_of_a_video_call() {

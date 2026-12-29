@@ -643,7 +643,7 @@ pub fn calendars(link: &Link, urls: Vec<String>) {
             let local = std::path::Path::new(u).is_file();
             let copy = dir.join(format!("{:016x}.ics", hash(u)));
             let text = if local {
-                std::fs::read_to_string(u).unwrap_or_default()
+                ics::read_file(std::path::Path::new(u), LARGEST).unwrap_or_default()
             } else {
                 match os::web::get_up_to(u, LARGEST) {
                     Ok(t) if ics::whole(&t) => {
