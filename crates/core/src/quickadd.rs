@@ -214,7 +214,13 @@ fn month_at(say: Say, low: &[String], at: usize, behind: bool) -> Option<(u8, us
     // Turkish puts an ending behind a name: 5 Ocak'ta. English does not.
     let name = |w: &str| {
         let ending = |end: &str| !["s", "ll", "d", "re", "ve"].contains(&end) && end.chars().all(char::is_alphabetic);
-        w.split_once(['\'', '’']).filter(|(_, end)| ending(end)).map_or(w, |w| w.0).to_string()
+        // And Catalan a short word in front of it: 5 d'abril.
+        match w.split_once(['\'', '’']) {
+            Some(("d", month)) => month,
+            Some((month, end)) if ending(end) => month,
+            _ => w,
+        }
+        .to_string()
     };
     let next: Vec<String> = low[at..].iter().take(2).map(|w| name(w)).collect();
     let next_plain: Vec<String> = next.iter().map(|w| without_accents(w)).collect();
@@ -818,6 +824,12 @@ mod tests {
             ("uk", "Обід у суботу о 12:00", "Обід", 2, Some(720)),
             ("uk", "Фільм сьогодні ввечері о 8", "Фільм", 0, Some(1200)),
             ("uk", "Кіно післязавтра о 8 вечора", "Кіно", 2, Some(1200)),
+            ("ca", "Dentista demà a les 15:30", "Dentista", 1, Some(930)),
+            ("ca", "Dinar dissabte a les 14:00", "Dinar", 2, Some(840)),
+            ("ca", "Sopar a les 9 del vespre", "Sopar", 0, Some(1260)),
+            ("ca", "Dentista el 3 de maig", "Dentista", 130, None),
+            ("ca", "Cinema aquest vespre a les 8", "Cinema", 0, Some(1200)),
+            ("ca", "Metge el 5 d'abril", "Metge", 102, None),
         ];
         let wrong = all.iter().filter_map(|(code, text, title, ahead, time)| {
             let e = read(&say(&["en", code]), text, t, t)?;
