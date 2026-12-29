@@ -3,13 +3,10 @@
 Only what is different from the original. For everything else see the
 [changes of Smooth](https://github.com/fursonek/smooth/blob/main/CHANGELOG.md).
 
-## Unreleased
-
-- The bar keeps still while you change the volume or the brightness, also when the pill is short. It then shows a small ring instead of a line.
-
 ## 0.7.1-nopp.1
 
 - The fixes for notifications of Smooth 0.7.1. Ours already had most of them; new is that the numbers on Store apps no longer come late.
+- The bar keeps still while you change the volume or the brightness, also when the pill is short. It then shows a small ring instead of a line.
 
 ## 0.7.0-nopp.1
 
