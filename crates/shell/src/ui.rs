@@ -680,6 +680,12 @@ pub mod tests {
     }
     impl Easel {
         pub fn new() -> Self {
+            // Every test has a thread of its own. When the last one that draws ends, Windows unloads the compositor, although some of its
+            // own threads are still in it, and a test that takes longer dies with them. Somebody using COM all the time keeps it.
+            static STAYS: std::sync::Once = std::sync::Once::new();
+            STAYS.call_once(|| {
+                let _ = unsafe { windows::Win32::System::Com::CoIncrementMTAUsage() };
+            });
             // The compositor wants a queue on its thread.
             let queue = DispatcherQueueOptions { dwSize: size_of::<DispatcherQueueOptions>() as u32, threadType: DQTYPE_THREAD_CURRENT, apartmentType: DQTAT_COM_STA };
             let _queue = unsafe { CreateDispatcherQueueController(queue) }.unwrap();
