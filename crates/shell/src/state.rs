@@ -162,6 +162,8 @@ pub enum Menu {
     Keyboard,
     /// What the pill can show at rest.
     AtRest,
+    /// How long small changes stay in the pill.
+    HintLasts,
     /// What the web is searched with.
     Engine,
     RecycleBin,

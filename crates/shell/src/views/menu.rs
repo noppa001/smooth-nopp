@@ -275,6 +275,11 @@ fn items(st: &State, ctx: Ctx, m: &Menu) -> Vec<Option<Item>> {
             v.extend([None, i(g::SETTINGS, tr("Language settings"), Act::Url("ms-settings:regionlanguage".into()))]);
             v
         }
+        Menu::HintLasts => {
+            let now = st.cfg.pill.changes_seconds;
+            let line = |s: u32| i(if now == s { g::CHECK } else { NONE }, &format!("{s} s"), Act::Set(std::rc::Rc::new(move |c: &mut Config| c.pill.changes_seconds = s)));
+            [2, 3, 4, 5, 7].map(line).into()
+        }
         Menu::AtRest => {
             let now = st.cfg.pill.at_rest;
             let line = |(which, label): (AtRest, &str)| i(if now == which { g::CHECK } else { NONE }, label, Act::Set(std::rc::Rc::new(move |c| c.pill.at_rest = which)));
