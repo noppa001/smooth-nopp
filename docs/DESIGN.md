@@ -365,8 +365,8 @@ not documented by Microsoft; the notes of the [ManagedShell](https://github.com/
 The parser accepts any bytes without panicking.
 
 What was running before Smooth has sent its icon to Explorer already. Smooth asks for it as Explorer does after a restart, with `TaskbarCreated`: everybody
-at the start, then those without an icon after 3, 12 and 40 seconds, and again whenever Explorer's window was in front of ours for a moment. No window is asked more
-than five times, so all of this comes to an end. A change to an icon we never heard of, which Explorer accepts, brings the icon too if it says enough.
+at the start, then those without an icon after 3, 12 and 40 seconds, again whenever Explorer's window was in front of ours for a moment, and when somebody opens the
+panel with the icons. No window is asked more than eight times, so all of this comes to an end. A change to an icon we never heard of, which Explorer accepts, brings the icon too if it says enough.
 
 Menus of Windows stay on top by themselves, but what a program draws instead often does not. While such a window of a tray icon is in front, ours on
 that screen go right below it. A window the taskbar would show does not have that effect, or the bar would be gone for as long as it is in front.

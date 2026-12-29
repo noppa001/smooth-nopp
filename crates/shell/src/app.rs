@@ -3373,6 +3373,9 @@ impl App {
         if self.st.reads.is_none() && matches!(w, What::Clips | What::Shot | What::Home) {
             jobs::reads(&self.link);
         }
+        if matches!(w, What::Quick(Quick::Main | Quick::Tray) | What::Widget(Island::Tray)) {
+            tray::ask_again();
+        }
         match w {
             What::Start => {
                 self.st.start_folder = None;
