@@ -11,6 +11,8 @@ const TITLE: usize = 300;
 const PLACE: usize = 1000;
 /// Nothing lasts longer than a hundred years, in seconds.
 const LONGEST: i64 = 36_525 * DAY;
+/// No two clocks in the world are further apart.
+const APART: i64 = 2 * DAY;
 /// How many times all the rules of a calendar may be asked for their next day.
 const STEPS: u32 = 2_000_000;
 const ZONE_STEPS: u32 = 400_000;
@@ -64,10 +66,18 @@ struct Raw<'a> {
     rule: String,
     skip: Vec<i64>,
     /// Further days besides those of the rule.
-    more: Vec<(i64, Option<&'a Zone>)>,
+    more: Vec<Extra<'a>>,
     recurrence_id: Option<i64>,
     uid: String,
     cancelled: bool,
+}
+
+#[derive(Clone)]
+struct Extra<'a> {
+    start: i64,
+    zone: Option<&'a Zone>,
+    /// A period can give this occurrence its own end, in local seconds.
+    end: Option<i64>,
 }
 
 impl Raw<'_> {
@@ -151,8 +161,29 @@ impl Zone {
 fn zones(text: &str, hi: i64) -> Vec<Zone> {
     // UTC needs no description.
     let mut all = vec![Zone { name: "UTC".into(), changes: vec![] }];
+    let mut blocks = text.split("\nBEGIN:VTIMEZONE\n").skip(1).peekable();
+    if blocks.peek().is_none() {
+        return all;
+    }
+    // A period that starts in or before the window can end after another clock change.
+    let hi = text
+        .lines()
+        .filter(|line| line.get(..6).is_some_and(|p| p.eq_ignore_ascii_case("RDATE;")))
+        .filter_map(property)
+        .filter(|(_, params, _)| tzid(params).is_some())
+        .flat_map(|(_, _, val)| val.split(','))
+        .filter_map(|value| {
+            let (start, end) = value.split_once('/')?;
+            let (start, day) = stamp(start, &|u| u)?;
+            if day || start >= hi {
+                return None;
+            }
+            let end = length(end).map(|len| start + len).or_else(|| stamp(end, &|u| u).map(|(t, _)| t))?;
+            Some((end + APART).min(hi + LONGEST))
+        })
+        .fold(hi, i64::max);
     let mut steps = ZONE_STEPS;
-    for block in text.split("\nBEGIN:VTIMEZONE\n").skip(1) {
+    for block in blocks {
         let block = block.split("\nEND:VTIMEZONE").next().unwrap_or("");
         let mut zone = Zone::default();
         // Standard time and summer time have a part each.
@@ -259,8 +290,6 @@ fn unfold(text: &str) -> String {
 pub fn events(text: &str, from: Date, to: Date, to_local: &dyn Fn(i64) -> i64) -> Vec<Event> {
     let unfolded = unfold(text);
     let (lo, hi) = (from.days() * DAY, to.days() * DAY);
-    // No two clocks in the world are further apart.
-    const APART: i64 = 2 * DAY;
     let zones = zones(&unfolded, hi + APART);
     // A time, whether it is a whole day, and the zone it is written in. Whole days are the same everywhere, and a time in a
     // zone nobody has described is taken as a local one.
@@ -271,6 +300,34 @@ pub fn events(text: &str, from: Date, to: Date, to_local: &dyn Fn(i64) -> i64) -
     };
     let here = |t: i64, zone: Option<&Zone>| zone.map_or(t, |z| to_local(z.utc(t)));
     let local = |params: &str, val: &str| read(params, val).map(|(t, _, zone)| here(t, zone));
+    let extra = |params: &str, v: &str| {
+        let (from, until) = v.split_once('/').map_or((v, None), |(from, until)| (from, Some(until)));
+        let (start, day, zone) = read(params, from)?;
+        let end = match until {
+            None => None,
+            Some(_) if day => return None,
+            Some(until) => {
+                let end = if let Some(len) = length(until).filter(|&len| len > 0) {
+                    // Days and weeks advance the clock of the event's zone. Hours, minutes and
+                    // seconds are elapsed time, even when the clocks change (RFC 5545, 3.3.6).
+                    let nominal = length(until.split('T').next()?).unwrap_or(0).min(len);
+                    zone.map_or(start + len, |z| to_local(z.utc(start + nominal) + len - nominal))
+                } else {
+                    let (end, day, there) = read(params, until)?;
+                    let later = match (zone, there) {
+                        (Some(a), Some(b)) => a.utc(start) < b.utc(end),
+                        _ => here(start, zone) < here(end, there),
+                    };
+                    if day || !later {
+                        return None;
+                    }
+                    here(end, there)
+                };
+                Some(end)
+            }
+        };
+        Some(Extra { start, zone, end })
+    };
     let mut raws: Vec<Raw> = Vec::new();
     let mut cur: Option<Raw> = None;
     let mut nested = 0usize;
@@ -298,8 +355,7 @@ pub fn events(text: &str, from: Date, to: Date, to_local: &dyn Fn(i64) -> i64) -
             "DURATION" => r.length = length(val),
             "RRULE" => r.rule = val.to_ascii_uppercase(),
             "EXDATE" => r.skip.extend(val.split(',').filter_map(|v| local(params, v))),
-            // It can be a time with a length. The length of the event has to do.
-            "RDATE" => r.more.extend(val.split(',').filter_map(|v| read(params, v.split('/').next()?)).map(|(t, _, zone)| (t, zone))),
+            "RDATE" => r.more.extend(val.split(',').filter_map(|v| extra(params, v))),
             "RECURRENCE-ID" => r.recurrence_id = local(params, val),
             "UID" => r.uid = val.to_string(),
             "STATUS" => r.cancelled = val.eq_ignore_ascii_case("CANCELLED"),
@@ -325,7 +381,7 @@ pub fn events(text: &str, from: Date, to: Date, to_local: &dyn Fn(i64) -> i64) -
         };
         let span = |t: i64, zone: Option<&Zone>| {
             let start = here(t, zone);
-            (start, zone.zip(real).map_or(start + len, |(z, real)| to_local(z.utc(t) + real)))
+            (start, zone.zip(real).map_or(start + len, |(z, real)| to_local(z.utc(t) + real)), false)
         };
         let mut spans = vec![];
         if r.rule.is_empty() || r.recurrence_id.is_some() {
@@ -334,11 +390,12 @@ pub fn events(text: &str, from: Date, to: Date, to_local: &dyn Fn(i64) -> i64) -
             // It repeats by the clocks of its zone. Those here may change on another day, so each one is translated by itself.
             repeat(&r.rule, first, lo - len - APART, hi + APART, &|u| zone.map_or_else(|| to_local(u), |z| z.clock(u)), &mut steps, &mut |t| spans.push(span(t, zone)));
         }
-        spans.extend(r.more.iter().map(|&(t, zone)| span(t, zone)));
-        spans.sort();
+        spans.extend(r.more.iter().map(|d| d.end.map_or_else(|| span(d.start, d.zone), |end| (here(d.start, d.zone), end, true))));
+        // A period takes precedence over the ordinary duration when both start together (RFC 5545).
+        spans.sort_by_key(|&(start, end, period)| (start, !period, end));
         spans.dedup_by_key(|s| s.0);
         let skip: HashSet<i64> = r.skip.iter().copied().collect();
-        for (s, end) in spans {
+        for (s, end, _) in spans {
             let gone = skip.contains(&s) || r.recurrence_id.is_none() && moved.contains(&(r.uid.as_str(), s));
             if !gone && s < hi && (end > lo || s >= lo) {
                 if kept.len() == EVENTS {
@@ -764,6 +821,45 @@ mod tests {
         );
         assert_eq!(at("DTSTART;VALUE=DATE:20261224\nRDATE;VALUE=DATE:20261231"), ["2026-12-24 0:00", "2026-12-31 0:00"]);
         assert_eq!(at("DTSTART:20261201T090000\nRDATE:20261209T090000,20261210T090000\nEXDATE:20261209T090000"), ["2026-12-01 9:00", "2026-12-10 9:00"]);
+    }
+    #[test]
+    fn extra_dates_keep_their_own_lengths() {
+        let event = "BEGIN:VEVENT\nDTSTART:20261201T090000Z\nDTEND:20261201T100000Z\nRRULE:FREQ=DAILY;COUNT=4\nRDATE;VALUE=PERIOD:20261202T090000Z/20261202T113000Z,20261203T090000Z/PT30M,20261205T090000Z/PT2H\nRDATE:20261202T090000Z\nEXDATE:20261205T090000Z\nEND:VEVENT";
+        let day = Date::new(2026, 12, 1);
+        let times: Vec<_> = events(event, day, day.add(5), &|u| u + 3600).into_iter().map(|e| (Date::of(e.start), (e.end - e.start) / 60)).collect();
+        assert_eq!(times, [(day, 60), (day.add(1), 150), (day.add(2), 30), (day.add(3), 60)]);
+    }
+    #[test]
+    fn an_extra_period_can_reach_the_calendar_from_the_day_before() {
+        let event = "BEGIN:VEVENT\nDTSTART:20261201T090000\nDURATION:PT1H\nRDATE;VALUE=PERIOD:20261209T220000/20261210T020000\nEND:VEVENT";
+        let day = Date::new(2026, 12, 10);
+        let all = events(event, day, day.add(1), &|u| u);
+        assert_eq!(all.len(), 1);
+        assert_eq!((all[0].start, all[0].end), (day.add(-1).at(22 * 60), day.at(120)));
+    }
+    #[test]
+    fn an_extra_period_uses_its_time_zone_and_duration_units() {
+        let event = format!(
+            "{NEW_YORK}\nBEGIN:VEVENT\nDTSTART;TZID=America/New_York:20260307T120000\nDURATION:PT1H\nRDATE;TZID=America/New_York;VALUE=PERIOD:20260307T120000/P1D,20260308T013000/PT2H\nEND:VEVENT"
+        );
+        let day = Date::new(2026, 3, 7);
+        let times: Vec<_> = events(&event, day, day.add(3), &|u| u).into_iter().map(|e| (e.start, e.end)).collect();
+        assert_eq!(times, [(day.at(17 * 60), day.add(1).at(16 * 60)), (day.add(1).at(6 * 60 + 30), day.add(1).at(8 * 60 + 30))]);
+    }
+    #[test]
+    fn a_period_ending_beyond_the_window_uses_the_later_offset() {
+        let event = format!("{NEW_YORK}\nBEGIN:VEVENT\nDTSTART;TZID=America/New_York:20260301T120000\nRDATE;TZID=America/New_York;VALUE=PERIOD:20260301T120000/20260315T120000\nEND:VEVENT");
+        let day = Date::new(2026, 3, 1);
+        let all = events(&event, day, day.add(1), &|u| u);
+        assert_eq!(all.len(), 1);
+        assert_eq!((all[0].start, all[0].end), (day.at(17 * 60), day.add(14).at(16 * 60)));
+    }
+    #[test]
+    fn bad_periods_do_not_make_extra_events() {
+        let event = "BEGIN:VEVENT\nDTSTART:20261201T090000\nDURATION:PT1H\nRDATE;VALUE=PERIOD:20261202T090000/PT0S,20261203T090000/-PT1H,20261204T090000/20261204T080000,20261205T090000/garbage,20261206/20261207\nRDATE:20261207T090000\nEND:VEVENT";
+        let day = Date::new(2026, 12, 1);
+        let days: Vec<_> = events(event, day, day.add(7), &|u| u).into_iter().map(|e| Date::of(e.start)).collect();
+        assert_eq!(days, [day, day.add(6)]);
     }
     #[test]
     fn monthly_plain_weekdays_include_every_match() {
