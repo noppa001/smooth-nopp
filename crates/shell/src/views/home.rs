@@ -141,6 +141,34 @@ pub fn draw_player(ui: &mut Ui) {
         }
     }
 }
+/// One app that is at work, and how many of them there is room for.
+const WORK: f32 = 60.0;
+const WORKS: usize = 6;
+pub fn work_size(st: &State) -> (f32, f32) {
+    (W, PAD * 2.0 + st.works().len().clamp(1, WORKS) as f32 * WORK)
+}
+/// How far all of them are. A click opens the window that is at it, where one can stop it.
+pub fn draw_work(ui: &mut Ui) {
+    let (st, c) = (ui.st, ui.c);
+    let mut all = ui.p.area().inset(PAD, PAD);
+    for (window, app, p) in st.works().into_iter().take(WORKS) {
+        let row = all.cut_top(WORK);
+        let (name, how, col) = (st.app_name(app), super::bar::far(p), super::bar::pace_color(c, p.pace));
+        ui.spot(row, &name, 14.0, Act::Window(window)).detail = how.clone();
+        let mut a = row.inset(10.0, 10.0);
+        ui.picture(&IconRef::App(app.into()), a.cut_left(32.0).center(32.0, 32.0));
+        a.cut_left(14.0);
+        let bar = a.cut_bottom(11.0);
+        let bar = rect(bar.x, bar.y + 2.0, bar.w, 5.0);
+        ui.p.fill(bar, 2.5, c.track);
+        ui.p.fill(ui.fixed(rect(bar.x, bar.y, (bar.w * p.percent as f32 / 100.0).max(5.0), bar.h), bar), 2.5, col);
+        let w = ui.p.measure(&how, 13.0, 600) + 4.0;
+        let going = p.pace == smooth_platform::tray::Pace::Going;
+        ui.right(&how, a.cut_right(w), 13.0, 600, if going { c.dim } else { col });
+        a.cut_right(8.0);
+        ui.text(&name, a, 13.5, 600, c.text);
+    }
+}
 fn no_words(ui: &mut Ui, list: Rect) {
     let st = ui.st;
     // Until there is an answer it only says whose words they are going to be.
@@ -871,6 +899,26 @@ mod tests {
         assert_eq!(others(&st).count(), 0);
         st.track = None;
         assert_eq!(others(&st).count(), 0);
+    }
+    #[test]
+    fn all_work_is_listed_and_leads_to_its_window() {
+        use smooth_platform::tray::{Pace, Progress};
+        let mut st = state();
+        let ago = std::time::Instant::now() - std::time::Duration::from_secs(9);
+        st.owner = (1..9).map(|w| (w, format!("App {w}"))).collect();
+        let none = work_size(&st).1;
+        let mut heights = vec![];
+        for n in [1, 2, 8] {
+            let pace = |w| if w == 2 { Pace::Failed } else { Pace::Going };
+            st.goes_on((1..=n).map(|w| (w, Progress { percent: 40, pace: pace(w) })).collect(), ago);
+            let size = work_size(&st);
+            heights.push(size.1);
+            let ctx = Ctx { apps: 0, monitor: 0, w: 1920.0, h: 1080.0 };
+            let spots = Easel::new().draw(&st, ctx, size, draw_work).spots;
+            let led = spots.iter().filter(|s| matches!(s.act, Act::Window(_)) && s.r.bottom() <= size.1).count();
+            assert_eq!(led, (n as usize).min(WORKS));
+        }
+        assert_eq!(heights, [none, none + WORK, none + WORK * 5.0]);
     }
     #[test]
     fn a_new_event_can_be_typed_on_a_low_screen() {

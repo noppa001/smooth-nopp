@@ -142,7 +142,7 @@ fn beside(old: &What, new: &What, was: f32, now: f32) -> f32 {
 /// The island that normally expands, even when the panel is set to float.
 pub fn panel_owner(w: &What) -> Option<Island> {
     match w {
-        What::Home | What::Player | What::Start | What::Code | What::Clips | What::Shot | What::Update => Some(Island::Pill),
+        What::Home | What::Player | What::Work | What::Start | What::Code | What::Clips | What::Shot | What::Update => Some(Island::Pill),
         What::Quick(_) | What::Calendar => Some(Island::Status),
         _ => layout::widget_owner(w),
     }
@@ -2505,7 +2505,7 @@ mod tests {
             assert_eq!(grows_from(&st, &open(What::Start)), None, "it is above its button");
             assert_eq!((floats(&st, &What::Home), floats(&st, &What::Menu(Menu::Bar))), (floating, false));
             st.cfg.search.start_at = StartAt::Pill;
-            for what in [What::Start, What::Home, What::Player, What::Clips, What::Code, What::Shot, What::Update] {
+            for what in [What::Start, What::Home, What::Player, What::Work, What::Clips, What::Code, What::Shot, What::Update] {
                 assert_eq!(grows_from(&st, &open(what.clone())), (!floating).then_some(Island::Pill));
             }
             for what in [What::Quick(Quick::Main), What::Weather, What::Calendar] {

@@ -1222,6 +1222,7 @@ impl App {
                     }
                 }
                 self.shot_expires();
+                self.work_ends();
                 self.dirty |= topic::PILL | topic::NOTES;
             }
             Tick::BarReady => self.aside(),
@@ -3026,6 +3027,12 @@ impl App {
         }
         (self.st.cfg.pill.keys && what == Pill::Media).then_some((s.m.id, f.rect.w))
     }
+    /// With the last of them done there is nothing left to look at.
+    fn work_ends(&mut self) {
+        if self.panel() == Some(&What::Work) && self.st.work().is_none() {
+            self.close(false);
+        }
+    }
     /// Keep how loud each program is up to date while somebody sees it, or is about to.
     fn mix(&mut self) {
         let mixing = match self.panel() {
@@ -3452,6 +3459,7 @@ impl App {
         st.opened.extend(new);
         (st.wins, st.owner, st.tasks) = (list, owner, tasks);
         self.see_games();
+        self.work_ends();
         self.recent.retain(|h| wins::exists(*h));
         for h in self.switch_all.clone() {
             if !self.st.wins.iter().any(|w| w.hwnd == h) {
@@ -4504,6 +4512,7 @@ impl App {
             tray::Event::Progress(all) => {
                 self.st.goes_on(all, Instant::now());
                 self.dirty |= topic::APPS | if self.st.cfg.pill.work { topic::PILL } else { 0 };
+                self.work_ends();
             }
             tray::Event::Balloon { hwnd, title, body, icon } => {
                 // Its icon may be one from before we started, which nobody told us about.

@@ -86,6 +86,8 @@ pub enum What {
     Home,
     /// The music card of Home on its own.
     Player,
+    /// How far the apps are with downloads, copies and the like.
+    Work,
     /// The whole month, which the clock can open.
     Calendar,
     Start,
@@ -1849,15 +1851,19 @@ impl State {
         self.at_work = all.iter().map(|(w, p)| (*w, when(w, p))).collect();
         self.progress = all;
     }
-    /// The work the pill can tell of: its window, its app and how far it is. Of several the one that began first, so that they
-    /// do not take turns. Some apps never say that they are done.
+    /// The work the pill can tell of. Of several the one that began first, so that they do not take turns.
     pub fn work(&self) -> Option<(isize, &str, os::tray::Progress)> {
+        self.works().into_iter().next()
+    }
+    /// All of it in the order in which it began: its window, its app and how far it is. Some apps never say that they are done.
+    pub fn works(&self) -> Vec<(isize, &str, os::tray::Progress)> {
         let now = Instant::now();
         let seen = |w: &isize| self.at_work.get(w).filter(|(since, last)| *since + WORK <= now && now < *last + SILENCE);
         let left = |p: &os::tray::Progress| p.percent < 100 || p.pace != os::tray::Pace::Going;
         let all = self.progress.iter().filter(|(_, p)| self.cfg.pill.work && left(p));
-        let (_, w, app, p) = all.filter_map(|(w, p)| Some((seen(w)?.0, *w, self.owner.get(w)?.as_str(), *p))).min_by_key(|a| (a.0, a.1))?;
-        Some((w, app, p))
+        let mut all: Vec<_> = all.filter_map(|(w, p)| Some((seen(w)?.0, *w, self.owner.get(w)?.as_str(), *p))).collect();
+        all.sort_by_key(|a| (a.0, a.1));
+        all.into_iter().map(|(_, w, app, p)| (w, app, p)).collect()
     }
     /// When one of them comes or goes next.
     pub fn work_turns(&self) -> Option<Instant> {
@@ -2411,6 +2417,7 @@ pub mod tests {
         st.goes_on([(1, at(10, Pace::Going))].into(), ago(20));
         st.goes_on([(1, at(11, Pace::Going)), (2, at(5, Pace::Going)), (3, at(1, Pace::Going))].into(), ago(10));
         assert_eq!(st.work().map(|w| (w.0, w.1, w.2.percent)), Some((1, "copy", 11)), "the first one");
+        assert_eq!(st.works().iter().map(|w| w.0).collect::<Vec<_>>(), [1, 2]);
         assert!(st.pill_rest() == Pill::Work);
         st.track = Some(track("player", true));
         assert!(st.pill_rest() == Pill::Media);
