@@ -3,7 +3,7 @@
 Only what is different from the original. For everything else see the
 [changes of Smooth](https://github.com/fursonek/smooth/blob/main/CHANGELOG.md).
 
-## Unreleased
+## 0.7.1-nopp.5
 
 - Settings → About leads to what is new in the version you have.
 - Fixed: a click on a message at the top of the screen did nothing for updates, downloads, AI agents and apps that want attention.
