@@ -484,6 +484,8 @@ Animation effects are switched off in Windows, so everything appears at once her
 A contrast theme is switched on in Windows, so its colours are used here too. = Há um tema de contraste ativado no Windows, então as cores dele também são usadas aqui.
 Transparency effects are switched off in Windows, so the glass is solid. = Os efeitos de transparência estão desativados no Windows, então o vidro fica opaco.
 Power is being saved, so the glass is made from the wallpaper for now. = A energia está sendo economizada, então por enquanto o vidro vem do papel de parede.
+Look of Alt+Tab = Aparência do Alt+Tab
+3D cards = Cartões 3D
 Place on the screen = Lugar na tela
 Bottom = Embaixo
 Top = Em cima

@@ -60,6 +60,10 @@ choice!(
     SwitcherAt { Middle, Bar }
 );
 choice!(
+    /// Alt+Tab as a grid of windows, or as cards that stand behind each other.
+    SwitcherLook { Grid, Cards }
+);
+choice!(
     /// When the bar leaves by itself.
     Hide { Never, Covered, Always }
 );
@@ -340,6 +344,8 @@ pub enum Island {
     Custom,
     /// The games, and what Steam downloads.
     Steam,
+    /// Its voice buttons, chats and servers.
+    Discord,
 }
 
 impl Island {
@@ -364,6 +370,7 @@ impl Island {
         Island::ShowDesktop,
         Island::Custom,
         Island::Steam,
+        Island::Discord,
     ];
     /// Those that measure the computer.
     pub fn measures(self) -> bool {
@@ -559,6 +566,9 @@ pub struct General {
 #[serde(default)]
 pub struct Switcher {
     pub place: SwitcherAt,
+    pub look: SwitcherLook,
+    /// Only the windows, without the glass they lie on.
+    pub bare: bool,
     /// Pointing at a window does not choose it.
     pub by_click: bool,
     /// Leave out the windows on other screens.
@@ -640,6 +650,8 @@ pub struct Bar {
     /// The settings stay open behind a panel that is opened from the bar.
     pub keep_settings: bool,
     pub hide: Hide,
+    /// The pill stays on the screen for as long as music plays, while the rest of the bar is hidden.
+    pub music_stays: bool,
     /// Darkens the empty space along the bar when a window is maximized (0.0 – 1.0).
     pub maximized_shade: f32,
     /// The edge lights up under the pointer that calls the bar.
@@ -1411,6 +1423,7 @@ impl Default for Bar {
             edge_glow: true,
             line: false,
             on_alert: false,
+            music_stays: false,
             reserve_space: true,
             distance: 8.0,
             backing: Backing::Off,

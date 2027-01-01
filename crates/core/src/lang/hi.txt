@@ -459,6 +459,8 @@ Animation effects are switched off in Windows, so everything appears at once her
 A contrast theme is switched on in Windows, so its colours are used here too. = Windows में कंट्रास्ट थीम चालू है, इसलिए यहाँ भी उसी के रंग इस्तेमाल होते हैं।
 Transparency effects are switched off in Windows, so the glass is solid. = Windows में पारदर्शिता बंद है, इसलिए काँच के आर-पार नहीं दिखता।
 Power is being saved, so the glass is made from the wallpaper for now. = ऊर्जा बचाई जा रही है, इसलिए अभी काँच वॉलपेपर से बनाया जाता है।
+Look of Alt+Tab = Alt+Tab का रूप
+3D cards = 3D कार्ड
 Place on the screen = स्क्रीन पर जगह
 Bottom = नीचे
 Top = ऊपर

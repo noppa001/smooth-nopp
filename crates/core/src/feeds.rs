@@ -192,6 +192,11 @@ pub fn calendar(typed: &str) -> Option<String> {
     (secure && !rest.is_empty()).then(|| format!("https://{rest}"))
 }
 
+/// Whether an address that was only typed is likely to be whole: there is more to it than the name of a computer.
+pub fn calendar_whole(url: &str) -> bool {
+    url.strip_prefix("https://").and_then(|r| r.split_once('/')).is_some_and(|(host, path)| host.contains('.') && !path.is_empty())
+}
+
 /// A local calendar file, such as one exported from Outlook or Apple Calendar, as an absolute path.
 /// `file:///…` links and paths in quotes copied from Explorer are accepted too.
 pub fn calendar_file(typed: &str) -> Option<String> {
@@ -279,6 +284,13 @@ mod tests {
         for t in ["", "http://a.example/b.ics", "a.example/b.ics", "https://", "webcal:// ", "ftp://a.example"] {
             assert_eq!(calendar(t), None, "{t}");
         }
+    }
+    #[test]
+    fn an_address_that_is_still_typed_is_not_taken() {
+        for t in ["https://", "https://a", "https://a.example", "https://a.example/", "https://a/b.ics"] {
+            assert!(!calendar_whole(t), "{t}");
+        }
+        assert!(calendar_whole("https://a.example/B.ics?k=C"));
     }
     #[test]
     fn reads_local_calendar_files() {

@@ -61,6 +61,7 @@ pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
             Island::ScreenTime => (350.0, PAD * 2.0 + 40.0 + 60.0 + 118.0 + 8.0 + 6.0 * 38.0),
             Island::Wallpaper => (440.0, 460.0f32.min(max)),
             Island::Steam => super::steam::size(st, ctx),
+            Island::Discord => super::discord::size(st, ctx),
             Island::Custom => (380.0, (PAD * 2.0 + 34.0 + st.cfg.widgets.len().max(1) as f32 * 58.0).min(max)),
             Island::Tray => super::quick::tray_size(st, ctx),
             Island::Apps => {
@@ -280,6 +281,7 @@ pub fn draw(ui: &mut Ui, w: &What) {
         Island::ScreenTime => screen(ui, a),
         Island::Custom => custom(ui, a),
         Island::Steam => super::steam::draw(ui),
+        Island::Discord => super::discord::draw(ui),
         Island::Wallpaper => {
             let show_engine = st.cfg.bar.wallpaper_engine;
             let engine_running = show_engine && st.wall_engine_running;
@@ -399,7 +401,13 @@ fn top(ui: &mut Ui, mut a: Rect, by: By) {
 
 fn net_apps(ui: &mut Ui, mut a: Rect) {
     let (st, c) = (ui.st, ui.c);
-    ui.text("Using the network", a.cut_top(28.0), 12.5, 600, c.dim);
+    let mut head = a.cut_top(28.0);
+    // Windows tells only administrators how much each connection carries.
+    static ALLOWED: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| smooth_platform::wins::elevated(std::process::id()));
+    if !*ALLOWED {
+        ui.right("Speeds need administrator", head.cut_right(160.0), 11.0, 400, c.faint);
+    }
+    ui.text("Using the network", head, 12.5, 600, c.dim);
     a.cut_top(6.0);
     if st.net_apps.is_empty() {
         ui.center("No active connections", a, 12.5, 400, c.faint);
@@ -1453,6 +1461,9 @@ pub fn body(ui: &mut Ui, w: &What) {
             plan(ui, a.cut_top(plan_height(p, now)), p);
         }
         return;
+    }
+    if *w == What::Widget(Island::Discord) {
+        return super::discord::body(ui);
     }
     if *w == What::Widget(Island::Steam) {
         return super::steam::body(ui);

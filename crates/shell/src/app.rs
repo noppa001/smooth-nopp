@@ -139,6 +139,7 @@ pub enum Tick {
     Download,
     Agents,
     Steam,
+    Discord,
     /// Has somebody else changed the settings file?
     Reread,
     /// Is there a new version?
@@ -155,6 +156,8 @@ pub enum Tick {
     Landed,
     Display,
     Trim,
+    /// Nobody has used it for a while.
+    Rest,
     /// The wheel has stopped on the bar of a song.
     Seek,
     /// The second click of a double click on a tray icon did not come.
@@ -179,6 +182,9 @@ struct TrayMenu {
 const PAINT_AGAIN: u32 = 8;
 /// After this many failures the taskbar comes back while we keep trying.
 const GIVE_BACK: u32 = 3;
+/// How long after the start, or after the last panel, memory is let go of, in milliseconds, and how long until the next time.
+const IDLE: u64 = 45_000;
+const IDLE_AGAIN: Duration = Duration::from_secs(180);
 /// How long a login code is offered.
 const CODE: Duration = Duration::from_secs(45);
 /// How long the pill of an upright bar lies there for what has just begun.
@@ -251,6 +257,8 @@ struct Devices {
 pub struct Services {
     pub audio: Sender<audio::Cmd>,
     pub media: Sender<media::Cmd>,
+    /// Once it is on the bar.
+    pub discord: Option<Sender<os::discord::Cmd>>,
     pub net: Sender<net::Cmd>,
     /// While something needs them.
     pub notes: Option<Sender<notify::Cmd>>,
@@ -369,6 +377,7 @@ pub struct App {
     pub soft: bool,
     /// Whose keyboard it was before a panel took it.
     pub before: isize,
+    rested: Option<Instant>,
     active: bool,
     tray_menu: Option<TrayMenu>,
     /// How fast the list goes on under it, and its last step.
@@ -539,6 +548,7 @@ impl App {
         let to = Services {
             audio: audio::start(link.post(Msg::Sound)),
             media: media::start(link.post(Msg::Track), link.post(Msg::Players)),
+            discord: None,
             net: net::start(link.post(Msg::Net), link.post(|()| Msg::Device)),
             notes: st.cfg.reads_notifications().then(|| notify::start(link.post(Msg::Notes))),
             badges: st.cfg.bar.badges.then(|| badges::start(link.post(Msg::Numbers))),
@@ -611,6 +621,7 @@ impl App {
             focus_name: String::new(),
             soft: false,
             before: 0,
+            rested: None,
             passing: None,
             active: false,
             tray_menu: None,
@@ -707,6 +718,8 @@ impl App {
         a.watch_sources();
         a.refresh_apps();
         a.follow_steam();
+        a.later(Tick::Discord, 0);
+        a.later(Tick::Rest, IDLE);
         os::wallpaper::watch(a.link.post(|()| Msg::DesktopChanged));
         a.wallpaper();
         if a.effective_material() == smooth_core::config::Material::Glass && a.st.cfg.look.glass != Glass::Solid {
@@ -1319,6 +1332,12 @@ impl App {
                     self.after(Tick::Apps, ms);
                 }
             }
+            Tick::Discord => {
+                if self.st.cfg.bar.zone(Island::Discord).is_some() {
+                    self.discord(os::discord::Cmd::Look { all: crate::views::discord::open(self.panel()) });
+                    self.later(Tick::Discord, 500);
+                }
+            }
             Tick::Steam => {
                 if self.st.cfg.bar.zone(Island::Steam).is_some() {
                     jobs::steam(&self.link);
@@ -1477,6 +1496,18 @@ impl App {
             Tick::Rooms if !taskbar::calm(Duration::from_millis(100)) => self.after(Tick::Rooms, 100),
             Tick::Rooms => self.rooms.follow(),
             Tick::Drives => self.look_for_drives(),
+            Tick::Rest => {
+                // While a panel is open this waits for it to close.
+                if self.shown.panel.is_none() {
+                    let soon = self.rested.map_or(Duration::ZERO, |t| IDLE_AGAIN.saturating_sub(t.elapsed()));
+                    if !soon.is_zero() {
+                        return self.later(Tick::Rest, soon.as_millis() as u64 + 1);
+                    }
+                    self.rested = Some(Instant::now());
+                    util::give_back();
+                    util::thread("rest", util::rest);
+                }
+            }
             Tick::Trim => {
                 if self.shown.panel.is_none() {
                     self.thin_out();
@@ -2211,6 +2242,17 @@ impl App {
                     self.see_games();
                 }
                 self.fetch_covers(false);
+            }
+            Msg::Discord(os::discord::Answer::Look(l)) => {
+                let new = l.chat.as_ref().is_some_and(|c| smooth_core::discord::remember(&mut st.discord.recent, c, crate::views::discord::RECENT));
+                if st.discord.look != l || new {
+                    st.discord.look = l;
+                    self.dirty |= topic::DISCORD;
+                }
+            }
+            Msg::Discord(os::discord::Answer::Pictures(v)) => {
+                st.discord.pictures.extend(v.into_iter().map(|(name, p)| (name, Bitmap::new(p.w, p.h, p.bgra))));
+                self.dirty |= topic::DISCORD;
             }
             // During a download there are many of these, and one look a second is enough.
             Msg::SteamChanged => {
@@ -3183,6 +3225,13 @@ impl App {
         }
     }
 
+    /// Ask or tell Discord something. The one who does so is there only for those who have it on the bar.
+    pub fn discord(&mut self, c: os::discord::Cmd) {
+        if !matches!(c, os::discord::Cmd::Look { .. }) {
+            self.dirty |= topic::DISCORD;
+        }
+        let _ = self.to.discord.get_or_insert_with(|| os::discord::start(self.link.post(Msg::Discord))).send(c);
+    }
     /// Read the library of Steam and hear of its changes, once somebody wants to see it.
     fn follow_steam(&mut self) {
         if !self.st.cfg.bar.zone(Island::Steam).is_some() {
@@ -3550,7 +3599,7 @@ impl App {
         // A code is offered for longer than anyone wants the pill in the way.
         let code = st.code.as_ref().is_some_and(|c| c.until > now && (c.copied || c.until - now + secs > CODE));
         let shot = st.shot.is_some_and(|s| s.until > now) || st.hint.as_ref().is_some_and(|h| h.until > now);
-        let song = st.music().is_some() && st.song_until.is_some_and(|t| t > now);
+        let song = st.music().is_some_and(|m| st.song_until.is_some_and(|t| t > now) || st.cfg.bar.music_stays && m.playing);
         let typing = st.keyboard_until.is_some_and(|t| t > now);
         let level = [st.volume_until, st.light.map(|l| l.1)].into_iter().flatten().any(|t| t > now);
         let toast = !st.cfg.alerts.island && st.cfg.alerts.card == Corner::Off && st.toast.as_ref().is_some_and(|t| t.until > now);
@@ -3816,6 +3865,9 @@ impl App {
                     self.set_field(Some(Field::T3Chat));
                 }
             }
+            What::Widget(Island::Discord) => {
+                self.later(Tick::Discord, 0);
+            }
             What::Widget(Island::Steam) => {
                 // Steam may have fetched a cover since it was looked for.
                 self.st.icons.borrow_mut().retain(|k, b| b.is_some() || !crate::icons::of_game(k));
@@ -3890,6 +3942,7 @@ impl App {
         self.switch_cursor = None;
         self.dirty |= topic::VIEW;
         self.later(Tick::Trim, 5000);
+        self.later(Tick::Rest, IDLE);
         if let Some(u) = under {
             self.st.monitor = u.monitor;
             self.shown.panel = Some(u);
@@ -4818,6 +4871,9 @@ impl App {
         if was.bar.order != now.bar.order && now.bar.zone(Island::Steam).is_some() != was.bar.zone(Island::Steam).is_some() {
             self.after(Tick::Download, 0);
         }
+        if was.bar.zone(Island::Discord).is_none() && now.bar.zone(Island::Discord).is_some() {
+            self.later(Tick::Discord, 0);
+        }
         if was.bar.mouse_battery != now.bar.mouse_battery {
             self.after(Tick::Mouse, 0);
         }
@@ -4954,6 +5010,8 @@ impl App {
         // From now on nobody is told that this copy is running, so another one can take its place.
         win::destroy(self.host);
         self.screen_time();
+        // What still stands in a field is kept as if it had been left.
+        self.commit_field();
         self.save_now();
         audio::stop_listening();
         keys::stop();

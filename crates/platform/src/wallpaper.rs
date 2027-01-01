@@ -475,21 +475,18 @@ pub fn capture_screen(x: i32, y: i32, w: i32, h: i32) -> Option<Pixels> {
 /// Captures the live desktop behind Smooth (`Progman` + Wallpaper Engine DX11 + desktop icons)
 /// for the monitor rectangle `(x, y, w, h)` without `WDA_EXCLUDEFROMCAPTURE` or any feedback loop.
 /// Returns `None` if `Progman` cannot be read or produces an all-black frame.
-pub fn capture_desktop(x: i32, y: i32, w: i32, h: i32) -> Option<Pixels> {
+/// All of a window, also what other windows cover, and where it is.
+pub fn capture_window(window: windows::Win32::Foundation::HWND) -> Option<(RECT, Vec<u8>)> {
     use windows::Win32::Graphics::Gdi::*;
-    use windows::Win32::UI::WindowsAndMessaging::{FindWindowW, GetWindowRect};
+    use windows::Win32::UI::WindowsAndMessaging::GetWindowRect;
     const PW_RENDERFULLCONTENT: u32 = 2;
     #[link(name = "user32")]
     extern "system" {
         fn PrintWindow(hwnd: windows::Win32::Foundation::HWND, hdcblt: HDC, nflags: u32) -> windows::core::BOOL;
     }
-    if w <= 0 || h <= 0 {
-        return None;
-    }
     unsafe {
-        let progman = FindWindowW(w!("Progman"), None).ok()?;
         let mut pr = RECT::default();
-        GetWindowRect(progman, &mut pr).ok()?;
+        GetWindowRect(window, &mut pr).ok()?;
         let pw = pr.right - pr.left;
         let ph = pr.bottom - pr.top;
         if pw <= 0 || ph <= 0 {
@@ -502,7 +499,7 @@ pub fn capture_desktop(x: i32, y: i32, w: i32, h: i32) -> Option<Pixels> {
         let mem_dc = CreateCompatibleDC(Some(screen_dc));
         let bmp = CreateCompatibleBitmap(screen_dc, pw, ph);
         let old = SelectObject(mem_dc, bmp.into());
-        let ok = PrintWindow(progman, mem_dc, PW_RENDERFULLCONTENT).as_bool();
+        let ok = PrintWindow(window, mem_dc, PW_RENDERFULLCONTENT).as_bool();
         let mut bgra = vec![0u8; pw as usize * ph as usize * 4];
         let mut got = 0;
         if ok {
@@ -516,9 +513,17 @@ pub fn capture_desktop(x: i32, y: i32, w: i32, h: i32) -> Option<Pixels> {
         let _ = DeleteObject(bmp.into());
         let _ = DeleteDC(mem_dc);
         ReleaseDC(None, screen_dc);
-        if !ok || got == 0 {
-            return None;
-        }
+        (ok && got != 0).then_some((pr, bgra))
+    }
+}
+pub fn capture_desktop(x: i32, y: i32, w: i32, h: i32) -> Option<Pixels> {
+    use windows::Win32::UI::WindowsAndMessaging::FindWindowW;
+    if w <= 0 || h <= 0 {
+        return None;
+    }
+    unsafe {
+        let (pr, mut bgra) = capture_window(FindWindowW(w!("Progman"), None).ok()?)?;
+        let (pw, ph) = (pr.right - pr.left, pr.bottom - pr.top);
         // Reject blank/black captures (e.g. locked session or unavailable DX surface).
         let (pwu, phu) = (pw as usize, ph as usize);
         let mut nonblack = 0usize;

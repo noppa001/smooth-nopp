@@ -464,6 +464,8 @@ Animation effects are switched off in Windows, so everything appears at once her
 A contrast theme is switched on in Windows, so its colours are used here too. = У Windows увімкнено контрастну тему, тому й тут використовуються її кольори
 Transparency effects are switched off in Windows, so the glass is solid. = Ефекти прозорості вимкнено у Windows, тому скло непрозоре
 Power is being saved, so the glass is made from the wallpaper for now. = Зараз заощаджується енергія, тому скло створюється зі шпалер
+Look of Alt+Tab = Вигляд Alt+Tab
+3D cards = 3D-картки
 Place on the screen = Розташування на екрані
 Bottom = Унизу
 Top = Угорі

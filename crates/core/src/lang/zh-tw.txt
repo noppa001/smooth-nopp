@@ -483,6 +483,8 @@ Animation effects are switched off in Windows, so everything appears at once her
 A contrast theme is switched on in Windows, so its colours are used here too. = Windows 已啟用對比佈景主題，因此這裡也會使用其色彩。
 Transparency effects are switched off in Windows, so the glass is solid. = Windows 已關閉透明效果，因此玻璃顯示為純色。
 Power is being saved, so the glass is made from the wallpaper for now. = 正在節省電力，因此玻璃暫時取自桌布。
+Look of Alt+Tab = Alt+Tab 外觀
+3D cards = 3D 卡片
 Place on the screen = 螢幕上的位置
 Bottom = 底部
 Top = 頂端

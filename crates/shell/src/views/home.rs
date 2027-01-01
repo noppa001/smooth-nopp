@@ -229,6 +229,14 @@ pub(super) fn player_target(st: &State, source: &str) -> Option<Act> {
     Some(Act::Launch(st.apps[idx].id.clone()))
 }
 
+/// What a click on the player does: it leads to the window, and the tab, that is playing.
+pub(super) fn player_open(st: &State, source: &str) -> Option<Act> {
+    player_target(st, source).map(|act| match act {
+        Act::App(id) => Act::Playing(id),
+        other => other,
+    })
+}
+
 /// The name of a program that plays. Some go by a file, others by a number.
 pub fn player_name(st: &State, source: &str) -> String {
     match player_target(st, source) {
@@ -241,10 +249,7 @@ fn media(ui: &mut Ui, r: Rect) {
     let (st, c) = (ui.st, ui.c);
     let Some(t) = &st.track else { return };
     let tint = music_color(st);
-    let open = player_target(st, &t.app).map(|act| match act {
-        Act::App(id) => Act::Playing(id),
-        other => other,
-    });
+    let open = player_open(st, &t.app);
     ui.wash(r, 18.0, tint, 0.07);
     let mut a = r.inset(12.0, 12.0);
     let cover = a.cut_left(92.0);

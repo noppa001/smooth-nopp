@@ -1,8 +1,9 @@
 //! Alt+Tab: live pictures of every window, numbered, filtered by typing.
 use crate::state::*;
 use crate::ui::*;
+use smooth_core::config::SwitcherLook;
 use smooth_core::i18n::tr;
-use smooth_core::rect;
+use smooth_core::{fan, rect, Rect};
 
 const PAD: f32 = 16.0;
 const HEAD: f32 = 32.0;
@@ -34,11 +35,38 @@ fn cell(i: usize, n: usize, cols: usize) -> (f32, f32) {
     ((i % cols) as f32 + free as f32 / 2.0, row as f32)
 }
 
+/// Whether the windows stand behind each other as cards.
+pub fn cards(st: &State) -> bool {
+    st.cfg.switcher.look == SwitcherLook::Cards
+}
+/// Whether only the windows are seen, without the glass they lie on. A message needs it.
+pub fn bare(st: &State) -> bool {
+    st.cfg.switcher.bare && !st.switch.is_empty()
+}
+/// What is written needs something under it then.
+fn under(ui: &Ui, r: Rect, radius: f32) {
+    if bare(ui.st) {
+        ui.plate(r, radius, ui.c.solid.alpha(0.88));
+    }
+}
+/// The title under the cards.
+const TITLE: f32 = 40.0;
+/// How large a card is, and how many are seen on each side of the chosen one.
+fn card(n: usize, ctx: Ctx) -> ((f32, f32), usize) {
+    let side = fan::side(n);
+    let w = ((ctx.w * 0.86 - 2.0 * PAD) / (2.0 * fan::edge(side).0)).min((ctx.h * 0.74 - 2.0 * PAD - TITLE) * 1.6).min(560.0);
+    ((w.floor(), (w / 1.6).floor()), side)
+}
+
 pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
     let n = st.switch.len();
     let filter = if st.draft(Field::Filter).is_empty() { 0.0 } else { 40.0 };
     if n == 0 {
         return (380.0, 130.0 + filter);
+    }
+    if cards(st) {
+        let ((w, h), side) = card(n, ctx);
+        return ((2.0 * fan::edge(side).0 * w + 2.0 * PAD).ceil(), h + TITLE + 2.0 * PAD + filter);
     }
     let (cols, w, h) = grid(n, ctx);
     ((cols as f32 * w + 2.0 * PAD).max(260.0), n.div_ceil(cols) as f32 * h + 2.0 * PAD + filter)
@@ -50,11 +78,15 @@ pub fn draw(ui: &mut Ui) {
     if !st.draft(Field::Filter).is_empty() {
         let mut f = a.cut_top(34.0);
         a.cut_top(6.0);
+        under(ui, f, 12.0);
         ui.p.icon(g::SEARCH, f.cut_left(28.0), 14.0, c.dim);
         ui.edit(f, Field::Filter, "", 14.0);
     }
     if st.switch.is_empty() {
         return ui.empty(a, g::WINDOW, tr("No windows"), if st.draft(Field::Filter).is_empty() { "" } else { tr("Nothing matches") });
+    }
+    if cards(st) {
+        return fanned(ui, a);
     }
     let (cols, w, h) = grid(st.switch.len(), ui.ctx);
     let left = a.cx() - cols as f32 * w / 2.0;
@@ -65,6 +97,7 @@ pub fn draw(ui: &mut Ui) {
         let (x, y) = cell(i, st.switch.len(), cols);
         let r = rect(left + x * w, a.y + y * h, w, h).inset(4.0, 4.0);
         let on = i == st.selected;
+        under(ui, r, 16.0);
         if on {
             ui.out.ring = Some((r, 16.0));
         }
@@ -93,6 +126,56 @@ pub fn draw(ui: &mut Ui) {
     if let Some((r, label, hwnd)) = close {
         ui.icon_button(r, g::CLOSE, &label, Act::CloseWindow(hwnd));
     }
+}
+
+/// The part of such a card that is not behind another one, and `None` if it is not seen at all.
+pub fn strip(away: isize, at: (f32, f32), size: (f32, f32)) -> Option<Rect> {
+    let n = away.unsigned_abs();
+    if n == 0 {
+        return Some(rect(at.0 - size.0 / 2.0, at.1 - size.1 / 2.0, size.0, size.1));
+    }
+    if n > fan::SIDE {
+        return None;
+    }
+    let (inner, (outer, near)) = (fan::edge(n - 1).0 * size.0, fan::edge(n));
+    let (w, h) = (outer * size.0 - inner, size.1 * near);
+    Some(rect(if away > 0 { at.0 + inner } else { at.0 - inner - w }, at.1 - h / 2.0, w, h))
+}
+
+fn fanned(ui: &mut Ui, mut a: Rect) {
+    let (st, c) = (ui.st, ui.c);
+    let (size, _) = card(st.switch.len(), ui.ctx);
+    let mut foot = a.cut_bottom(TITLE);
+    let at = (a.cx(), a.y + size.1 / 2.0);
+    let mut out = Fan { at, size, cards: vec![] };
+    for (i, hwnd) in st.switch.iter().enumerate() {
+        let away = fan::away(i, st.selected, st.switch.len());
+        let title = st.wins.iter().find(|x| x.hwnd == *hwnd).map_or("", |w| w.title.as_str());
+        // Every window has a place, seen or not: they are counted by them.
+        let r = strip(away, at, size).unwrap_or(rect(at.0, at.1, 0.0, 0.0));
+        ui.spot(r, title, 14.0, Act::Window(*hwnd)).role = Role::Radio(away == 0);
+        if away.unsigned_abs() <= fan::SIDE + 1 {
+            let id = st.owner.get(hwnd).cloned().unwrap_or_default();
+            let icon = st.app_icon(&id).map_or_else(|| Drawn::Letter(st.app_name(&id)), |b| Drawn::Icon(b, 1.0));
+            out.cards.push(FanCard { win: *hwnd, away, icon });
+        }
+    }
+    let Some(win) = st.switch.get(st.selected).and_then(|h| st.wins.iter().find(|w| w.hwnd == *h)) else {
+        ui.out.fan = Some(out);
+        return;
+    };
+    foot.cut_top(10.0);
+    let id = st.owner.get(&win.hwnd).cloned().unwrap_or_default();
+    let shown = (ui.p.measure(&win.title, 14.0, 600) + 2.0).min(size.0 - 62.0);
+    let mut t = foot.center(shown + 62.0, 28.0);
+    under(ui, rect(t.x - 10.0, t.y - 1.0, t.w + 14.0, t.h + 2.0), 15.0);
+    ui.picture(&IconRef::App(id), t.cut_left(22.0).center(20.0, 20.0));
+    t.cut_left(8.0);
+    let close = t.cut_right(26.0).center(24.0, 24.0);
+    t.cut_right(6.0);
+    ui.text(&win.title, t, 14.0, 600, c.text);
+    ui.icon_button(close, g::CLOSE, &format!("{} {}", tr("Close"), win.title), Act::CloseWindow(win.hwnd));
+    ui.out.fan = Some(out);
 }
 
 #[cfg(test)]
@@ -150,6 +233,41 @@ mod tests {
         let mut asked: Vec<String> = st.wanted.borrow_mut().drain().collect();
         asked.sort();
         assert_eq!(asked, [r"C:\a.png", "a", "b"], "its own one as well, until the chosen one is there");
+    }
+
+    #[test]
+    fn a_message_keeps_its_background() {
+        let mut st = state();
+        st.cfg.switcher.bare = true;
+        assert!(!bare(&st), "nothing but a message");
+        drawn(&mut st, &[(1, "a", false)]);
+        assert!(bare(&st));
+    }
+    #[test]
+    fn cards_keep_the_places_of_all_windows_and_do_not_lie_on_each_other() {
+        let mut st = state();
+        st.cfg.switcher.look = SwitcherLook::Cards;
+        st.selected = 3;
+        let list: Vec<_> = (1..=12).map(|h| (h, "a", false)).collect();
+        let out = out(&mut st, &list);
+        let is: Vec<_> = out.spots.iter().take(12).map(|s| matches!(s.act, Act::Window(_))).collect();
+        assert_eq!(is, [true; 12]);
+        assert!(matches!(out.spots[12].act, Act::CloseWindow(4)), "that of the chosen one");
+        for (i, a) in out.spots.iter().take(12).enumerate() {
+            for b in out.spots.iter().take(i) {
+                assert!(a.r.w < 1.0 || b.r.w < 1.0 || a.r.x >= b.r.right() - 0.1 || b.r.x >= a.r.right() - 0.1);
+            }
+        }
+        let fan = out.fan.unwrap();
+        assert_eq!(fan.cards.iter().map(|c| c.away).collect::<Vec<_>>(), [-3, -2, -1, 0, 1, 2, 3, 4, 5, -5, -4], "the last ones are before the first");
+        assert!(out.thumbs.is_empty());
+        for (w, h) in [(1920.0, 1080.0), (1080.0, 1920.0), (1366.0, 768.0)] {
+            for n in 1..30 {
+                st.switch = (1..=n).collect();
+                let s = size(&st, Ctx { apps: 0, monitor: 0, w, h });
+                assert!(s.0 <= w * 0.87 && s.1 <= h * 0.8, "{n} on {w}x{h}");
+            }
+        }
     }
 
     #[test]

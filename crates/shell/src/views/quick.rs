@@ -557,7 +557,7 @@ fn player(ui: &mut Ui, r: Rect, t: &smooth_platform::media::Track) {
     use smooth_platform::media::Cmd;
     let (st, c) = (ui.st, ui.c);
     let tint = super::bar::music_color(st);
-    let open = super::home::player_target(st, &t.app);
+    let open = super::home::player_open(st, &t.app);
     ui.p.fill_gradient(r, 17.0, &[(0.0, tint.alpha(0.26)), (1.0, tint.alpha(0.07))], true);
     let mut a = r.inset(10.0, 10.0);
     let cover = a.cut_left(52.0);

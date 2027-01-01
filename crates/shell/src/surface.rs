@@ -3,6 +3,7 @@
 use crate::state::{Act, Field, State, What};
 use crate::ui::{draw_sprite, sunk, Ctx, Drawn, Out, Role, Spot, Sprite, Ui, SPIN_R, SPIN_W};
 use crate::views::{self, topic, Still};
+use smooth_compose::deck::{Card, Deck, Pose};
 use smooth_compose::glass::{fade, go, scale, zoom, Slide};
 use smooth_compose::parts::{glide, push, settle, soft_edges, Caret, Frame, Lens, Marquee, Spinner, Verse, Wave};
 use smooth_compose::play;
@@ -11,6 +12,7 @@ use smooth_compose::{Gfx, Glass, GlassStyle, Layer, Shape};
 use smooth_core::color::Color;
 use smooth_core::config::{Edge, PressStyle};
 use smooth_core::date::Date;
+use smooth_core::fan;
 use smooth_core::start::{Target, Tile, Zone};
 use smooth_core::{rect, Rect};
 use smooth_motion::{Motion, Pair, Path, Spring};
@@ -29,6 +31,8 @@ pub struct Cx<'a> {
     pub ctx: Ctx,
     pub scale: f32,
     pub lens: &'a Lens,
+    /// The window all of it is in.
+    pub win: isize,
 }
 
 const TILE: f32 = 480.0;
@@ -632,6 +636,7 @@ pub struct Page {
     marquee: Option<(Rect, String, Marquee)>,
     verse: Option<(Rect, String, Verse)>,
     sprites: HashMap<String, Live>,
+    fan: Option<Fanned>,
     /// On their way out: from where to take them, and when.
     gone: Vec<(ContainerVisual, Visual, Instant)>,
     turned: bool,
@@ -643,6 +648,13 @@ pub struct Page {
 /// Live window pictures are drawn above our visuals, so a gliding ring would pass behind them.
 fn ring_spring(follow: Option<Spring>, has_thumbs: bool) -> Option<Spring> {
     follow.filter(|_| !has_thumbs)
+}
+
+/// The cards of `Out::fan` on the screen.
+struct Fanned {
+    deck: Deck,
+    size: (f32, f32),
+    at: (f32, f32),
 }
 
 impl Page {
@@ -686,6 +698,7 @@ impl Page {
             marquee: None,
             verse: None,
             sprites: HashMap::new(),
+            fan: None,
             gone: vec![],
             turned: false,
             held: None,
@@ -801,6 +814,7 @@ impl Page {
         self.out = out;
         self.hollow(cx, glass)?;
         self.parts(cx, soft)?;
+        self.fan(cx)?;
         self.sprites(cx)?;
         self.stay(cx, glass, w, at)?;
         let (body, day) = (self.body.take(), self.day.take());
@@ -925,6 +939,45 @@ impl Page {
         fade(&v, None, 0.0, time, time.mul_f32(0.5))?;
         self.gone.push((self.root.clone(), v, Instant::now() + time.mul_f32(1.5)));
         Ok(())
+    }
+
+    /// The cards go to their places; those that come along start one place further out.
+    fn fan(&mut self, cx: &Cx) -> Result<()> {
+        let k = cx.scale;
+        let Some(f) = self.out.fan.clone() else {
+            if let Some(old) = self.fan.take() {
+                self.drop_part(&old.deck.visual);
+            }
+            return Ok(());
+        };
+        let size = ((f.size.0 * k).round(), (f.size.1 * k).round());
+        let at = (f.at.0 * k, f.at.1 * k);
+        if self.fan.as_ref().is_some_and(|o| o.size != size || o.at != at) {
+            let old = self.fan.take().unwrap();
+            self.drop_part(&old.deck.visual);
+        }
+        if self.fan.is_none() {
+            let deck = Deck::new(cx.gfx, at, fan::DISTANCE * size.0)?;
+            self.root.Children()?.InsertAtTop(&deck.visual)?;
+            self.fan = Some(Fanned { deck, size, at });
+        }
+        let on = self.fan.as_mut().unwrap();
+        let pose = |away: isize| {
+            let p = fan::pose(away);
+            Pose { at: (at.0 + p.x * size.0, at.1), z: p.z * size.0, turn: p.turn, shade: p.shade, alpha: p.alpha }
+        };
+        let list: Vec<_> = f.cards.iter().map(|c| (c.win, c.away)).collect();
+        let make = |win: isize| {
+            let card = Card::new(cx.gfx, cx.win, win, size, 12.0 * k, ((2.0 * k).round(), cx.st.pal.accent))?;
+            if let Some(c) = f.cards.iter().find(|c| c.win == win) {
+                card.back.paint(f.size.0, f.size.1, k, |p| {
+                    p.fill(p.area(), 12.0, cx.st.pal.tint.1.alpha(1.0));
+                    draw_sprite(p, &cx.st.pal, &c.icon, p.area().center(56.0, 56.0));
+                })?;
+            }
+            Ok(card)
+        };
+        on.deck.show(&list, pose, make, cx.motion.follow(), cx.motion.content_in())
     }
 
     fn parts(&mut self, cx: &Cx, soft: bool) -> Result<()> {
@@ -1093,7 +1146,11 @@ impl Page {
                     if live.pic.is_none() {
                         let (holder, l) = (cx.gfx.compositor.CreateContainerVisual()?, cx.gfx.layer()?);
                         holder.Children()?.InsertAtTop(&l.visual)?;
-                        pics.InsertAtTop(&holder)?;
+                        if matches!(s.draw, Drawn::Plate(..)) {
+                            pics.InsertAtBottom(&holder)?;
+                        } else {
+                            pics.InsertAtTop(&holder)?;
+                        }
                         live.pic = Some((holder, l));
                     }
                     let (holder, l) = live.pic.as_ref().unwrap();
@@ -1111,7 +1168,7 @@ impl Page {
                     }
                     if fresh {
                         // It stands on the edge of the screen; the mark turns around its middle.
-                        let ground = if s.draw.turns() || cover { (0.5, 0.5) } else { edge.anchor() };
+                        let ground = if s.draw.turns() || cover || matches!(s.draw, Drawn::Plate(..)) { (0.5, 0.5) } else { edge.anchor() };
                         let (x, y) = if cover { cx.st.lifted_grip } else { (0.0, 0.0) };
                         l.visual.SetCenterPoint(Vector3 { X: r.w * ground.0 + x * k, Y: r.h * ground.1 + y * k, Z: 0.0 })?;
                     }
@@ -1941,7 +1998,9 @@ impl Surface {
         }
         let a = self.glass.tick(now).ok().flatten();
         let b = self.page.tick(now);
-        self.old.iter().map(|o| o.until).chain(self.cut).chain(a).chain(b).min()
+        // Cards that pass each other change their order on the way.
+        let c = self.page.fan.as_mut().is_some_and(|f| f.deck.tick(now).unwrap_or(false)).then(|| now + Duration::from_millis(4));
+        self.old.iter().map(|o| o.until).chain(self.cut).chain(a).chain(b).chain(c).min()
     }
 }
 

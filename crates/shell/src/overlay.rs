@@ -675,7 +675,7 @@ impl Overlay {
         )?;
         self.feel(st)?;
         let mut done = Ok(());
-        let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
+        let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens, win: self.show };
         for s in self
             .bar
             .iter_mut()
@@ -919,7 +919,7 @@ impl Overlay {
         if self.side != Side::Here {
             return Ok(());
         }
-        let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
+        let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens, win: self.show };
         for (i, s) in &mut self.bar {
             let what = What::Island(*i);
             if s.what == what && crate::views::topics(&what) & dirty != 0 {
@@ -980,7 +980,7 @@ impl Overlay {
             Some(Shape { rect: px(r, scale), radius: views::radius(st, &What::Island(i), (r.w, r.h)) * scale })
         };
         let source_was = panel.as_ref().and_then(|p| source(&p.what, edge.turn(p.from.center_point()).0, &self.bar));
-        let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
+        let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens, win: self.show };
         let size = (self.m.w as f32, self.m.h as f32);
         let first = self.bar.is_empty();
         let unseen = std::mem::take(&mut self.unseen);
@@ -1110,7 +1110,7 @@ impl Overlay {
         if first {
             self.carry(st, motion, None, |i| self.side.shows(i).then_some(true));
         }
-        let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
+        let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens, win: self.show };
 
         // What floats: at most one popover, one sheet, one menu, one tooltip.
         let floating =
@@ -1246,6 +1246,9 @@ impl Overlay {
         }
         // It may just have been made, on a screen that was built again.
         note(sink(&self.sheet, (&self.panels, &self.behind), &mut self.sunk, sinks));
+        if let Some(s) = &self.sheet {
+            note(s.glass.without(s.what == What::Switcher && views::switcher::bare(st)));
+        }
         note(self.sync_notif_island(st, motion, dirty));
         note(self.haul(st, motion, shown.cargo.as_ref(), dirty));
         if self.cargo.is_none() {
@@ -1261,7 +1264,7 @@ impl Overlay {
         let (r, by) = layout::aside(self.ctx, (s.rect.w, s.rect.h), by);
         if r != s.rect {
             let what = s.what.clone();
-            let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
+            let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens, win: self.show };
             let _ = s.update(&cx, &what, r, 0, None, None);
             self.mask(st);
         }
@@ -1288,7 +1291,7 @@ impl Overlay {
         let bar_top = st.cfg.bar.edge == Edge::Top && self.side == Side::Here;
         let m = views::island::metrics(st, bar_top);
         let profile = SpeedProfile::of(st.cfg.alerts.island_speed);
-        let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
+        let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens, win: self.show };
         let size = (self.m.w as f32, self.m.h as f32);
         let k = self.scale;
 
@@ -1385,7 +1388,7 @@ impl Overlay {
         if cargo.is_none() && self.cargo.is_none() && self.target.is_none() {
             return Ok(());
         }
-        let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
+        let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens, win: self.show };
         let size = (self.m.w as f32, self.m.h as f32);
         let card = cargo.and_then(|c| Some((What::Carried(c.win), self.carried(c)?)));
         match (self.cargo.as_mut(), &card) {
@@ -1713,7 +1716,7 @@ impl Overlay {
     }
     /// Do something to a surface that may paint.
     pub fn with<R>(&mut self, st: &State, motion: Motion, s: Slot, f: impl FnOnce(&Cx, &mut Surface) -> R) -> Option<R> {
-        let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
+        let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens, win: self.show };
         let surface = match s {
             Slot::Menu => self.menu.as_mut(),
             Slot::Note => self.note.as_mut(),

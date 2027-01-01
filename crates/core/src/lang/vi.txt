@@ -485,6 +485,8 @@ Animation effects are switched off in Windows, so everything appears at once her
 A contrast theme is switched on in Windows, so its colours are used here too. = Windows đang bật chủ đề tương phản nên ở đây cũng dùng các màu của chủ đề đó.
 Transparency effects are switched off in Windows, so the glass is solid. = Hiệu ứng trong suốt đang tắt trong Windows nên kính có màu đặc.
 Power is being saved, so the glass is made from the wallpaper for now. = Đang tiết kiệm pin nên tạm thời kính được lấy từ hình nền.
+Look of Alt+Tab = Kiểu Alt+Tab
+3D cards = Thẻ 3D
 Place on the screen = Vị trí trên màn hình
 Bottom = Dưới cùng
 Top = Trên cùng

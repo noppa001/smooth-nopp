@@ -111,6 +111,8 @@ pub mod g {
     pub const GAME: char = '\u{E7FC}';
     pub const STOP: char = '\u{E71A}';
     pub const SEND: char = '\u{E724}';
+    pub const CHAT: char = '\u{E8BD}';
+    pub const HANG_UP: char = '\u{E778}';
     pub const ATTACH: char = '\u{E723}';
     pub const SPARKLE: char = '\u{E734}';
     pub const BATTERY: [char; 11] = ['\u{E850}', '\u{E851}', '\u{E852}', '\u{E853}', '\u{E854}', '\u{E855}', '\u{E856}', '\u{E857}', '\u{E858}', '\u{E859}', '\u{E83F}'];
@@ -216,6 +218,23 @@ pub const SPIN_W: f32 = 2.0;
 /// The red that programs use for theirs, dark enough for white letters.
 const BADGE: Color = smooth_core::color::rgb(0xd92d3a);
 
+/// See `smooth_core::fan`.
+#[derive(Clone)]
+pub struct Fan {
+    /// The middle of the chosen card, and how large it is.
+    pub at: (f32, f32),
+    pub size: (f32, f32),
+    pub cards: Vec<FanCard>,
+}
+#[derive(Clone)]
+pub struct FanCard {
+    pub win: isize,
+    /// So many places to the right of the chosen one.
+    pub away: isize,
+    /// Shown while there is no picture of the window.
+    pub icon: Drawn,
+}
+
 #[derive(Clone)]
 pub enum Drawn {
     Icon(Rc<Bitmap>, f32),
@@ -224,6 +243,8 @@ pub enum Drawn {
     /// The cover of a game, and its icon and name while there is none.
     Cover(Option<Rc<Bitmap>>, Option<Rc<Bitmap>>, String),
     Dot(Color),
+    /// What lies under a picture, with corners as round as that.
+    Plate(Color, f32),
     /// The mark of Start.
     Mark,
     Glyph(char, Color),
@@ -243,6 +264,7 @@ impl PartialEq for Drawn {
             (Drawn::Letter(a), Drawn::Letter(b)) => a == b,
             (Drawn::Cover(a, i, n), Drawn::Cover(b, j, m)) => [a, i].map(|x| x.as_ref().map(Rc::as_ptr)) == [b, j].map(|x| x.as_ref().map(Rc::as_ptr)) && n == m,
             (Drawn::Dot(a), Drawn::Dot(b)) => a == b,
+            (Drawn::Plate(a, x), Drawn::Plate(b, y)) => a == b && x == y,
             (Drawn::Mark, Drawn::Mark) | (Drawn::Squares, Drawn::Squares) => true,
             (Drawn::Glyph(a, x), Drawn::Glyph(b, y)) => a == b && x == y,
             _ => false,
@@ -276,6 +298,8 @@ pub struct Out {
     /// Where something goes round while it is being waited for.
     pub spins: Vec<(Rect, Color)>,
     pub thumbs: Vec<(isize, Rect)>,
+    /// Windows as cards that stand behind each other.
+    pub fan: Option<Fan>,
     /// Text too long for its place: it scrolls by.
     pub marquee: Option<(Rect, String, TextStyle)>,
     /// A line that changes now and then, as the words of a song do: each gives way to the next.
@@ -295,6 +319,10 @@ impl Out {
         self.sprites.iter_mut().for_each(|s| flip(&mut s.r));
         self.thumbs.iter_mut().for_each(|t| flip(&mut t.1));
         self.edits.iter_mut().for_each(|e| flip(&mut e.1));
+        if let Some(f) = &mut self.fan {
+            f.cards.iter_mut().for_each(|c| c.away = -c.away);
+            f.at = (w - f.at.0, f.at.1);
+        }
         self.pin_cells.iter_mut().chain(&mut self.leaves).chain(&mut self.caret).chain(&mut self.centre).for_each(flip);
         self.body.iter_mut().chain(&mut self.day).chain(&mut self.ring).for_each(|b| flip(&mut b.0));
         self.wave.iter_mut().for_each(|w| flip(&mut w.0));
@@ -690,6 +718,7 @@ pub fn draw_sprite(p: &Painter, c: &Palette, d: &Drawn, r: Rect) {
         Drawn::Letter(n) => letter(p, c, n, r),
         Drawn::Cover(b, i, n) => crate::views::steam::cover(p, c, b.as_deref(), i.as_deref(), n, r, 1.0),
         Drawn::Dot(col) => p.fill(r, r.h / 2.0, *col),
+        Drawn::Plate(col, q) => p.fill(r, *q, *col),
         Drawn::Glyph(g, col) => p.icon(*g, r, (r.h * 0.62).round(), *col),
         // Four drops around a point, or four squares; the same in every language.
         Drawn::Mark | Drawn::Squares => {

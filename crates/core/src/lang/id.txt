@@ -462,6 +462,8 @@ Animation effects are switched off in Windows, so everything appears at once her
 A contrast theme is switched on in Windows, so its colours are used here too. = Tema kontras diaktifkan di Windows, jadi warnanya juga dipakai di sini.
 Transparency effects are switched off in Windows, so the glass is solid. = Efek transparansi dinonaktifkan di Windows, jadi kacanya solid.
 Power is being saved, so the glass is made from the wallpaper for now. = Daya sedang dihemat, jadi untuk sementara kaca dibuat dari wallpaper.
+Look of Alt+Tab = Tampilan Alt+Tab
+3D cards = Kartu 3D
 Place on the screen = Letak di layar
 Bottom = Bawah
 Top = Atas

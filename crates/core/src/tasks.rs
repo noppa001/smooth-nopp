@@ -67,9 +67,23 @@ pub fn to_show(windows: &[isize], active: isize) -> Option<isize> {
 
 /// The window of a player to bring forward: the one that names the song, as a browser does for the page in front, or else any.
 pub fn playing(song: &str, windows: &[(isize, &str)], active: isize) -> Option<isize> {
-    let song = song.trim().to_lowercase();
-    let all = |named: bool| windows.iter().filter(|w| !named || !song.is_empty() && w.1.to_lowercase().contains(&song)).map(|w| w.0).collect::<Vec<_>>();
+    let all = |named: bool| windows.iter().filter(|w| !named || names(w.1, song)).map(|w| w.0).collect::<Vec<_>>();
     to_show(&all(true), active).or_else(|| to_show(&all(false), active))
+}
+/// Whether the title of a window or a tab names a song. How the words are spaced does not matter.
+pub fn names(title: &str, song: &str) -> bool {
+    let plain = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase();
+    let song = plain(song);
+    !song.is_empty() && plain(title).contains(&song)
+}
+/// The tab that plays a song. Of several that name it, the one that says it is playing, as browsers write behind the name, and that
+/// one also when it is the only one and the page goes by another name.
+pub fn tab(song: &str, tabs: &[&str]) -> Option<usize> {
+    let loud = |t: &str| t.rsplit_once(" - ").is_some_and(|(_, end)| end.to_lowercase().contains("playing"));
+    let named: Vec<usize> = (0..tabs.len()).filter(|i| names(tabs[*i], song)).collect();
+    let mut sounds = (0..tabs.len()).filter(|i| loud(tabs[*i]));
+    let only = sounds.next().filter(|_| sounds.next().is_none());
+    named.iter().find(|i| loud(tabs[**i])).or(named.first()).copied().or(only)
 }
 
 /// A click outside a menu only closes it, unless it asks for a different app's menu.
@@ -756,6 +770,14 @@ mod tests {
         assert_eq!([1, 2, 3].map(|active| playing("Northern Lights", &all, active)), [Some(2), Some(2), Some(3)]);
         assert_eq!([1, 3].map(|active| playing("In another tab", &all, active)), [Some(1), Some(3)]);
         assert_eq!((playing(" ", &all, 9), playing("Northern Lights", &[], 1)), (Some(1), None));
+    }
+    #[test]
+    fn which_tab_plays() {
+        assert_eq!(tab("My  song", &["Mail", "(2) My song - YouTube", "News"]), Some(1));
+        assert_eq!(tab("Song", &["Song - Video", "Song - Video - Audio playing"]), Some(1));
+        assert_eq!(tab("Song", &["Mail", "Radio - Audio playing"]), Some(1), "a page with another name");
+        assert_eq!(tab("Song", &["Mail", "Radio - Audio playing", "News - Audio playing"]), None);
+        assert_eq!((tab("", &["Mail"]), tab("Song", &["Mail"]), tab("Song", &[])), (None, None, None));
     }
     #[test]
     fn whose_window() {

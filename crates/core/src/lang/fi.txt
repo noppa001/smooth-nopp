@@ -464,6 +464,8 @@ Animation effects are switched off in Windows, so everything appears at once her
 A contrast theme is switched on in Windows, so its colours are used here too. = Windowsissa on käytössä kontrastiteema, joten sen värejä käytetään täälläkin.
 Transparency effects are switched off in Windows, so the glass is solid. = Läpinäkyvyystehosteet on poistettu käytöstä Windowsissa, joten lasi on yksivärinen.
 Power is being saved, so the glass is made from the wallpaper for now. = Virtaa säästetään, joten lasi tehdään toistaiseksi taustakuvasta.
+Look of Alt+Tab = Alt+Tabin ulkoasu
+3D cards = 3D-kortit
 Place on the screen = Paikka näytöllä
 Bottom = Alhaalla
 Top = Ylhäällä

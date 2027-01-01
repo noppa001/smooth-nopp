@@ -16,6 +16,8 @@ Smooth nopp is an unofficial, modified version. Nearly all of it was made by oth
 - [avram-florin](https://github.com/fursonek/smooth/pull/779): how notifications are read
 - [Tanuj-Sood](https://github.com/fursonek/smooth/pull/11): lyrics, mouse battery, own widgets, unit conversions
 - [SinghZoren](https://github.com/fursonek/smooth/pull/119): logos and rings for AI limits
+- [basarersek](https://github.com/basarersek/smooth): the 3D cards of Alt+Tab
+- [Kanggod9](https://github.com/fursonek/smooth/pull/1965) and [Phạm Thanh Huy](https://github.com/fursonek/smooth/pull/2222): missing tray icons
 - [sTim1312](https://github.com/sTim1312): temperatures
 - adame: the T3 Code chat
 

@@ -44,11 +44,34 @@ fn d3d_device() -> Result<ID3D11Device> {
     }
 }
 
+/// The way the system's own programs ask for theirs. Not in the documentation; only such a one takes pictures of windows
+/// that can be turned.
+#[interface("22118adf-23f1-4801-bcfa-66cbf48cc51b")]
+unsafe trait ICompositorPartner: IUnknown {
+    unsafe fn iids(&self) -> HRESULT;
+    unsafe fn class_name(&self) -> HRESULT;
+    unsafe fn trust(&self) -> HRESULT;
+    unsafe fn create(&self, device: *mut std::ffi::c_void, callback: *mut std::ffi::c_void, iid: *const GUID, out: *mut *mut std::ffi::c_void) -> HRESULT;
+}
+fn open_compositor() -> Result<Compositor> {
+    use windows::Win32::System::WinRT::{IActivationFactory, RoGetActivationFactory};
+    unsafe {
+        let f: IActivationFactory = RoGetActivationFactory(h!("Windows.UI.Composition.Compositor"))?;
+        let mut out = std::ptr::null_mut();
+        f.cast::<ICompositorPartner>()?.create(std::ptr::null_mut(), std::ptr::null_mut(), &Compositor::IID, &mut out).ok()?;
+        Type::from_abi(out)
+    }
+}
+
 impl Gfx {
     /// The calling thread needs a dispatcher queue.
     pub fn new() -> Result<Rc<Gfx>> {
         unsafe {
-            let compositor = Compositor::new()?;
+            let compositor = open_compositor().or_else(|_| {
+                // The first plain one starts what the other way needs.
+                let plain = Compositor::new()?;
+                Ok::<_, Error>(open_compositor().unwrap_or(plain))
+            })?;
             let factory: ID2D1Factory1 = D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None)?;
             let d3d = d3d_device()?;
             let device = factory.CreateDevice(&d3d.cast::<IDXGIDevice>()?)?;
@@ -59,6 +82,10 @@ impl Gfx {
     /// Only what is needed to measure text.
     pub fn fonts() -> Result<Shared> {
         unsafe { Shared::new(&D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None)?) }
+    }
+    /// What the window manager puts its pictures of windows into, to be used as visuals.
+    pub(crate) fn device(&self) -> Option<windows::Win32::Graphics::DirectComposition::IDCompositionDesktopDevice> {
+        self.compositor.cast().ok()
     }
     pub fn generation(&self) -> u64 {
         self.generation.get()

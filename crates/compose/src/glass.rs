@@ -518,6 +518,8 @@ pub struct Glass {
     visible: Cell<bool>,
     pressed: Cell<bool>,
     bare: Cell<bool>,
+    /// There is no glass at all, not even the live one.
+    gone: Cell<bool>,
     /// Whether it throws a shadow, while it is not bare.
     shaded: Cell<bool>,
     lifted: Cell<(f32, f32)>,
@@ -659,6 +661,7 @@ impl Glass {
             visible: Cell::new(false),
             pressed: Cell::new(false),
             bare: Cell::new(false),
+            gone: Cell::new(false),
             shaded: Cell::new(true),
             lifted: Cell::new((0.0, 0.0)),
             swells: Cell::new((0.0, 0.0, 0.0)),
@@ -690,6 +693,9 @@ impl Glass {
     }
 
     fn bake_liquid(&self, shape: Shape, force: bool) -> Result<()> {
+        if self.gone.get() {
+            return Ok(());
+        }
         let mut slot = self.liquid_cache.borrow_mut();
         let Some(cache) = slot.as_mut() else {
             self.lens.visual.SetIsVisible(false)?;
@@ -1156,6 +1162,21 @@ impl Glass {
         let parts: [Visual; 3] = [self.backdrop.cast()?, self.tint.cast()?, self.rim.cast()?];
         parts.iter().try_for_each(|v| fade(v, None, if on { 0.0 } else { 1.0 }, time, Duration::ZERO))?;
         fade(&self.shadow, None, if on || !self.shaded.get() { 0.0 } else { 1.0 }, time, Duration::ZERO)
+    }
+    /// Take the glass away and leave what is in it, or bring it back.
+    pub fn without(&self, on: bool) -> Result<()> {
+        if self.gone.replace(on) == on {
+            return Ok(());
+        }
+        // Not their visibility, which goes with the style.
+        let to = if on { 0.0 } else { 1.0 };
+        self.body.SetOpacity(to)?;
+        self.rim.SetOpacity(to)?;
+        self.shadow.SetOpacity(to)?;
+        if !on {
+            let _ = self.bake_liquid(self.seen(Instant::now()), true);
+        }
+        Ok(())
     }
     /// Let its shadow come or go.
     pub fn shade(&self, on: bool, time: Duration) -> Result<()> {

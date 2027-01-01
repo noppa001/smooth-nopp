@@ -2,9 +2,9 @@
 use std::time::{Duration, Instant};
 
 /// So many looks follow a change: the mark may be there a moment before the thing itself.
-const AFTER: u32 = 4;
+const AFTER: u32 = 2;
 /// And after so many turns without one there is a look anyway, in case the mark is wrong.
-const ANYWAY: u32 = 120;
+const ANYWAY: u32 = 40;
 
 /// Asked once every turn, with the mark as it is now.
 pub struct Looks<M> {

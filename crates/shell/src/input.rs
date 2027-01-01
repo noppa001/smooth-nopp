@@ -485,7 +485,7 @@ impl App {
             if std::mem::replace(&mut self.st.pointed, over) != over {
                 self.dirty |= topic::VIEW;
             }
-            let chosen = over.filter(|_| !self.st.cfg.switcher.by_click);
+            let chosen = over.filter(|_| !self.st.cfg.switcher.by_click && !crate::views::switcher::cards(&self.st));
             if let Some(i) = self.st.switch.iter().position(|x| Some(*x) == chosen).filter(|i| *i != self.st.selected) {
                 self.st.selected = i;
                 self.dirty |= topic::VIEW;
@@ -1325,6 +1325,13 @@ impl App {
         let (x, y) = self.screens[n].desktop_point(sx, sy);
         let Some((slot, place)) = self.screens[n].hit(&self.st, x, y) else { return };
         if !self.modal_allows(slot) {
+            return;
+        }
+        if slot == Slot::Sheet && self.panel() == Some(&What::Switcher) && crate::views::switcher::cards(&self.st) {
+            let steps = self.steps.turn(turn.delta, turn.fine, Instant::now());
+            if steps != 0 {
+                self.choose(-steps as isize);
+            }
             return;
         }
         let on = place.and_then(|p| self.screens[n].spot(slot, p));
@@ -2232,6 +2239,9 @@ impl App {
     }
     /// One row up or down.
     fn go_switcher(&mut self, dy: f32) {
+        if crate::views::switcher::cards(&self.st) {
+            return self.choose(dy as isize);
+        }
         let Some((n, slot)) = self.front() else { return };
         let Some(s) = self.screens[n].surface(slot) else { return };
         // The windows come first, in their order; behind them is the button of the one that is pointed at.

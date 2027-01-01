@@ -105,6 +105,7 @@ fn run(trial: bool) {
         guard::start();
         if !how.hands_off {
             install::mend_autostart();
+            smooth_platform::util::thread("autostart", install::leave_task);
         }
     }
     let before = std::panic::take_hook();

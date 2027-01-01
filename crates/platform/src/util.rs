@@ -736,6 +736,13 @@ pub mod session {
     }
 }
 
+/// Let go of everything in memory that is not in use right now. What is needed again is fetched again, which costs a moment, so
+/// this is for when nobody is looking.
+pub fn rest() {
+    use windows::Win32::System::Threading::{GetCurrentProcess, SetProcessWorkingSetSize};
+    let _ = unsafe { SetProcessWorkingSetSize(GetCurrentProcess(), usize::MAX, usize::MAX) };
+}
+
 /// Hand memory that was freed, but kept at hand by the heaps, back to the system.
 pub fn give_back() {
     use windows::Win32::System::Memory::*;

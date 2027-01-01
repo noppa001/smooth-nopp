@@ -3,6 +3,14 @@
 Only what is different from the original. For everything else see the
 [changes of Smooth](https://github.com/fursonek/smooth/blob/main/CHANGELOG.md).
 
+## 0.7.1-nopp.4
+
+- Everything of Smooth Light 0.7.1-light.1: Alt+Tab as 3D cards or without its background, Discord on the bar, and a music pill that can stay when
+  the bar hides. All of it is off at first.
+- Smooth no longer starts with Windows as administrator. Whoever had it that way is moved to the usual start.
+- Less memory once nobody has used it for a while.
+- Fixed: missing tray icons, addresses of calendars that were lost, and a click on the player that did not open the tab that plays.
+
 ## 0.7.1-nopp.3
 
 - The pill can tell when the battery of a Bluetooth device gets low: at 10, 15, 20 or 30 %.

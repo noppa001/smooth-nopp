@@ -17,7 +17,7 @@ use smooth_core::stash::StashKind;
 use smooth_core::store::{OwnEvent, Todo};
 use smooth_core::toast::Click;
 use smooth_core::{feeds, quickadd, rect, Rect};
-use smooth_platform::{apps, audio, clipboard, desks, media, net, notify, power, taskbar, tray, util, vault, wallpaper, wins};
+use smooth_platform::{apps, audio, clipboard, desks, discord, media, net, notify, power, taskbar, tray, util, vault, wallpaper, wins};
 use std::time::{Duration, Instant};
 use windows::Win32::UI::Input::KeyboardAndMouse::VK_SHIFT;
 
@@ -177,7 +177,19 @@ impl App {
             Act::Playing(id) => {
                 let own: Vec<(isize, &str)> = self.st.wins.iter().filter(|w| self.st.owner.get(&w.hwnd) == Some(&id)).map(|w| (w.hwnd, w.title.as_str())).collect();
                 let song = self.st.track.as_ref().map_or("", |t| &t.title);
-                self.bring(&id, smooth_core::tasks::playing(song, &own, self.st.active));
+                let window = smooth_core::tasks::playing(song, &own, self.st.active);
+                // The page may be in a tab that is not in front, and then no window names it.
+                let behind = window.filter(|_| !song.is_empty() && !own.iter().any(|w| smooth_core::tasks::names(w.1, song)));
+                if let Some(w) = behind {
+                    let (all, song): (Vec<isize>, _) = (own.iter().map(|w| w.0).collect(), song.to_string());
+                    let small: Vec<isize> = self.st.wins.iter().filter(|w| w.minimized && all.contains(&w.hwnd)).map(|w| w.hwnd).collect();
+                    self.expect();
+                    self.close(false);
+                    self.poke(&self.st.icon_of(&id, w), Poke::Hop(STEP));
+                    util::thread("tab", move || smooth_platform::tabs::go(&all, &small, w, &song));
+                } else {
+                    self.bring(&id, window);
+                }
             }
             Act::One(id, w) => self.turn_to(&self.st.icon_of(&id, w), &[w]),
             Act::Windows(id) => self.open(What::Windows(id), Some(at.monitor), Some(at.from)),
@@ -868,6 +880,39 @@ impl App {
                 self.cancel(Tick::Download);
                 self.after(Tick::Download, 2000);
             }
+            Act::DiscordMute(on) => {
+                // Shown at once; what Discord says next is what counts.
+                self.st.discord.look.muted = Some(on);
+                self.discord(discord::Cmd::Mute(on));
+            }
+            Act::DiscordDeafen(on) => {
+                self.st.discord.look.deaf = Some(on);
+                self.discord(discord::Cmd::Deafen(on));
+            }
+            Act::DiscordNote(id) => {
+                self.older(id);
+                self.act(Act::NoteOpen(id), at);
+            }
+            Act::DiscordClear => {
+                let all: Vec<u32> = crate::views::discord::said(&self.st).map(|n| n.id).collect();
+                all.into_iter().for_each(|id| self.dismiss(id));
+                self.dirty |= topic::NOTES | topic::DISCORD;
+            }
+            Act::DiscordLeave => self.discord(discord::Cmd::Leave),
+            Act::DiscordServer(name) => {
+                self.expect();
+                self.close(false);
+                self.discord(discord::Cmd::Server(name));
+            }
+            Act::DiscordChat(path) => {
+                if let Some(l) = smooth_core::discord::link(&path) {
+                    self.expect();
+                    self.close(false);
+                    util::thread("open", move || {
+                        util::open(&l);
+                    });
+                }
+            }
             Act::Downloads => {
                 // Steam takes a moment to answer a link, but its window can come at once.
                 let own = |w: &&wins::Win| w.title == "Steam" && ["\\steamwebhelper.exe", "\\steam.exe"].iter().any(|e| w.exe.to_lowercase().ends_with(e));
@@ -1146,6 +1191,12 @@ impl App {
             self.close(true);
         }
     }
+    /// Only the last message of a chat is shown, so those before it are done with it.
+    pub fn older(&mut self, id: u32) {
+        let Some(n) = self.st.note(id) else { return };
+        let of: Vec<u32> = self.st.notes.iter().filter(|x| x.id != id && x.aumid == n.aumid && x.title == n.title).map(|x| x.id).collect();
+        of.into_iter().for_each(|id| self.dismiss(id));
+    }
     pub fn dismiss(&mut self, id: u32) {
         // Windows may have filed the message of a tray icon under a number of its own.
         let shown = self.st.toast.as_ref().map(|t| &t.note).filter(|n| n.id == 0 && id == 0);
@@ -1298,11 +1349,7 @@ impl App {
                 if let Some(url) = smooth_core::feeds::calendar(&from).or_else(|| smooth_core::feeds::calendar_file(&from)) {
                     clear(self);
                     self.set_field(None);
-                    self.set(|c| {
-                        if !c.feeds.calendars.contains(&url) {
-                            c.feeds.calendars.push(url)
-                        }
-                    });
+                    self.add_calendar(url);
                 } else if !from.is_empty() {
                     let path = from.contains('\\') || from.starts_with("file://") || (!from.contains("://") && from.contains('/'));
                     self.say(tr(if path { "There is no such file" } else { "Only addresses that start with https:// work" }), "");
@@ -1364,6 +1411,13 @@ impl App {
             }
         }
     }
+    fn add_calendar(&mut self, url: String) {
+        self.set(|c| {
+            if !c.feeds.calendars.contains(&url) {
+                c.feeds.calendars.push(url)
+            }
+        });
+    }
     /// Fields that hold a setting take effect when they are left.
     pub fn commit_field(&mut self) {
         let Some(f) = self.st.field else { return };
@@ -1393,6 +1447,17 @@ impl App {
             Field::Github => {
                 let name = feeds::github_user(&t).to_string();
                 self.set(|c| c.feeds.github = name)
+            }
+            // Somebody who pastes an address and goes on does not know that it still wants Enter. It stood in the field as if it
+            // were kept, and was gone after the next start.
+            Field::Calendar => {
+                let from = t.trim_matches('"').trim();
+                let url = feeds::calendar(from).filter(|u| feeds::calendar_whole(u)).or_else(|| feeds::calendar_file(from));
+                if let Some(url) = url {
+                    self.st.drafts.insert(f, TextBox::default());
+                    self.dirty |= topic::EDIT;
+                    self.add_calendar(url);
+                }
             }
             _ => {}
         }

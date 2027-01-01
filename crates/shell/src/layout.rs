@@ -51,7 +51,7 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
     };
     let mut items: Vec<_> = order.iter().map(|i| Item { kind: *i, w: if *i == Island::Apps { 0.0 } else { long(*ctx, *i) } }).collect();
     // Keep the user's position in the order even when all favourite apps are closed.
-    items.retain(|i| !matches!(i.kind, Island::Tray | Island::Steam) || i.w > 0.0 || grown.is_some_and(|g| g.0 == i.kind));
+    items.retain(|i| !matches!(i.kind, Island::Tray | Island::Steam | Island::Discord) || i.w > 0.0 || grown.is_some_and(|g| g.0 == i.kind));
     // A panel that grows out of the pill brings it back while it is open.
     if (st.pill_away(ctx.monitor) && grown.is_none_or(|g| g.0 != Island::Pill)) || tells_beside(st, ctx.monitor) {
         items.retain(|i| i.kind != Island::Pill);
@@ -175,7 +175,7 @@ pub fn anchored(what: &What, from: Rect, places: &[(Island, Rect)]) -> Rect {
 /// Islands that are switched on and find no room on a screen.
 pub fn no_room(st: &State, sh: &Shared, mut ctx: Ctx) -> Vec<Island> {
     let there = islands(st, sh, &mut ctx, None);
-    let empty = |i: Island| matches!(i, Island::Tray | Island::Steam) && st.cfg.bar.edge.turn(bar::size(st, sh, ctx, i)).0 == 0.0;
+    let empty = |i: Island| matches!(i, Island::Tray | Island::Steam | Island::Discord) && st.cfg.bar.edge.turn(bar::size(st, sh, ctx, i)).0 == 0.0;
     st.islands_on(ctx.monitor).filter(|i| !empty(*i) && !there.iter().any(|t| t.0 == *i)).collect()
 }
 /// Where along the bar a pill of that length goes when it comes out without the others: into the middle, or to its end.
@@ -901,7 +901,7 @@ mod tests {
         assert_eq!(no_room(&st, &sh, ctx), [], "neither an empty group of tray icons counts, nor Steam where there is none");
         st.cfg.bar.order = Island::ALL.to_vec();
         let lost = no_room(&st, &sh, screen(800.0, 600.0).0);
-        assert!(lost.contains(&Island::Github) && lost.iter().all(|i| !i.fixed() && !matches!(i, Island::Tray | Island::Steam)), "{lost:?}");
+        assert!(lost.contains(&Island::Github) && lost.iter().all(|i| !i.fixed() && !matches!(i, Island::Tray | Island::Steam | Island::Discord)), "{lost:?}");
     }
     #[test]
     fn the_bar_keeps_its_distance() {

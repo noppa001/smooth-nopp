@@ -375,7 +375,7 @@ fn whole(st: &State, i: Island, monitor: isize) -> Option<(String, Act)> {
         Island::Steam => w("Steam"),
         Island::Custom => Some(("Custom widgets".to_string(), Act::Toggle(What::Widget(i)))),
         Island::ShowDesktop => Some((super::settings::island_name(i).into(), Act::ShowDesktop)),
-        Island::Status | Island::Apps | Island::Tray | Island::Desktops => None,
+        Island::Status | Island::Apps | Island::Tray | Island::Desktops | Island::Discord => None,
     }
 }
 
@@ -888,6 +888,15 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
         Island::Desktops => return desks(f, st),
         // It is there from the start, but not everybody has Steam.
         Island::Steam if st.steam.exe.is_empty() || st.cfg.steam.only_downloads && st.download.is_none() => return,
+        Island::Discord if !st.discord.look.there => return,
+        Island::Discord => {
+            f.gap(EDGE);
+            chunk(f, st, "Discord", super::discord::detail(st), None, Act::Toggle(What::Widget(i)), &mut |f| f.add(22.0, super::discord::counted));
+            for (glyph, off, label, act) in super::discord::voice(st).into_iter().flatten() {
+                chunk(f, st, label, String::new(), Some(label.into()), act, &mut |f| f.add(18.0, |ui, r| super::discord::sign(ui, glyph, off, r, 15.0, if off { c.bad } else { c.text })));
+            }
+            return f.gap(EDGE);
+        }
         Island::ShowDesktop => return f.add(H, |ui, r| ui.p.icon(g::SCREEN, r, 18.0, c.text)),
         Island::Status => {
             f.gap(EDGE);
@@ -1551,7 +1560,8 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
             let icon = place(r);
             ui.out.sprites.push(Sprite { key: key.clone(), r: icon, draw, badge, magnify: true });
             if alert {
-                ui.p.fill(cell(r, edge, 36.0, 34.0), 11.0, c.warn.alpha(0.22));
+                // It grows with the icon. Those that come later lie below.
+                ui.out.sprites.push(Sprite { key: format!("plate:{key}"), r: cell(icon, edge, 36.0, 34.0), draw: Drawn::Plate(c.warn.alpha(0.22), 11.0), badge: None, magnify: true });
             }
             if let Some(p) = progress {
                 // The dot grows along a line below it, or next to it from the bottom up. It comes first, since each goes
@@ -2454,6 +2464,9 @@ mod tests {
         st.cfg.status.seconds = true;
         st.battery = Some(smooth_platform::power::Battery { percent: 100, charging: false, plugged: true, saver: false, minutes: None });
         st.track = Some(crate::state::tests::track("player", true));
+        assert_eq!(size(&st, &sh, ctx, Island::Discord).0, 0.0, "it is not running");
+        let l = &mut st.discord.look;
+        (l.there, l.muted, l.deaf) = (true, Some(true), Some(false));
         for edge in [Edge::Left, Edge::Right] {
             st.cfg.bar.edge = edge;
             st.keys = None;

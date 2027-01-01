@@ -215,6 +215,8 @@ impl List<'_, '_, '_> {
             tr("Not enough room on this screen")
         } else if i == Island::Steam && self.ui.st.steam.exe.is_empty() {
             tr("Steam is not on this computer")
+        } else if i == Island::Discord && !self.ui.st.apps.iter().any(|a| a.name == "Discord") {
+            "Discord is not on this computer"
         } else {
             ""
         }
@@ -386,6 +388,7 @@ pub fn island_name(i: Island) -> &'static str {
         Island::ShowDesktop => tr("Show desktop"),
         Island::Custom => "Custom widgets",
         Island::Steam => "Steam",
+        Island::Discord => "Discord",
     }
 }
 
@@ -443,6 +446,7 @@ fn keys_of(p: Page) -> &'static [&'static str] {
             "bar.apps_on",
             "bar.floating_panels",
             "bar.hide",
+            "bar.music_stays",
             "bar.edge_glow",
             "bar.line",
             "bar.on_alert",
@@ -508,6 +512,8 @@ fn keys_of(p: Page) -> &'static [&'static str] {
             "bar.previews",
             "bar.peek",
             "switcher.place",
+            "switcher.look",
+            "switcher.bare",
             "switcher.by_click",
             "switcher.this_screen",
             "bar.swell",
@@ -842,6 +848,9 @@ fn bar(l: &mut List) {
     }
     hiding_note(l, cfg.bar.hide);
     if cfg.bar.hide != Hide::Never || st.choice().iter().any(|d| cfg.bar.hide_on(&d.key) != Hide::Never) {
+        if cfg.pill.music {
+            l.toggle("Keep the pill while music plays", "The rest of the bar stays hidden", cfg.bar.music_stays, |c| c.bar.music_stays ^= true);
+        }
         l.toggle(tr("Glow at the screen edge"), "", cfg.bar.edge_glow, |c| c.bar.edge_glow ^= true);
         l.toggle(tr("Thin line while hidden"), tr("Shows where the bar comes out, and turns amber when a program wants you"), cfg.bar.line, |c| c.bar.line ^= true);
         l.toggle(tr("Come out when a program wants you"), tr("And stay until you have looked at it"), cfg.bar.on_alert, |c| c.bar.on_alert ^= true);
@@ -1102,6 +1111,8 @@ fn switcher(l: &mut List) {
         return;
     }
     l.section("Alt+Tab");
+    l.pick(tr("Look of Alt+Tab"), "", picks!(cfg.switcher.look, switcher.look; tr("Grid") => SwitcherLook::Grid, tr("3D cards") => SwitcherLook::Cards));
+    l.toggle("Background of Alt+Tab", "Off shows only the windows", !cfg.switcher.bare, |c| c.switcher.bare ^= true);
     l.pick(tr("Place on the screen"), "", picks!(cfg.switcher.place, switcher.place; tr("Middle") => SwitcherAt::Middle, tr("At the bar") => SwitcherAt::Bar));
     l.toggle(tr("Only windows of this screen"), tr("The one the pointer is on"), cfg.switcher.this_screen, |c| c.switcher.this_screen ^= true);
     l.toggle(tr("Choose only by click"), tr("Pointing at a window does not select it"), cfg.switcher.by_click, |c| c.switcher.by_click ^= true);
@@ -1188,6 +1199,9 @@ fn steam(l: &mut List) {
             l.button(&g.name, tr("Hidden from the Steam panel"), tr("Show again"), Act::Set(Rc::new(move |c| c.steam.hidden.retain(|x| *x != k))));
         }
     }
+    l.section("Discord");
+    let on = cfg.bar.zone(Island::Discord).is_some();
+    l.switch(island_name(Island::Discord), "Mute, deafen, chats and servers, while Discord is running", on, Act::Set(Rc::new(move |c| c.bar.put(Island::Discord, (!on).then_some(Zone::Middle)))));
     l.section(tr("Network"));
     let on = cfg.bar.zone(Island::Network).is_some();
     l.switch(island_name(Island::Network), "On the bar, how fast it is right now", on, Act::Set(Rc::new(move |c| c.bar.put(Island::Network, (!on).then_some(Zone::Middle)))));

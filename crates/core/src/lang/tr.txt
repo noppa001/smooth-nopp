@@ -484,6 +484,8 @@ Animation effects are switched off in Windows, so everything appears at once her
 A contrast theme is switched on in Windows, so its colours are used here too. = Windows’ta bir karşıtlık teması açık olduğu için burada da onun renkleri kullanılır.
 Transparency effects are switched off in Windows, so the glass is solid. = Windows’ta saydamlık efektleri kapalı olduğu için cam opak görünür.
 Power is being saved, so the glass is made from the wallpaper for now. = Güç tasarrufu yapılıyor, bu yüzden cam şimdilik duvar kâğıdından oluşuyor.
+Look of Alt+Tab = Alt+Tab görünümü
+3D cards = 3D kartlar
 Place on the screen = Ekrandaki konum
 Bottom = Alt
 Top = Üst

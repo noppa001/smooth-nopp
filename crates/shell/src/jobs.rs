@@ -103,6 +103,7 @@ pub enum Msg {
     /// Installed apps changed on this computer.
     AppsChanged,
     Steam(smooth_core::steam::Library),
+    Discord(os::discord::Answer),
     /// Steam has written something down.
     SteamChanged,
     /// Something was written in our own folder, by us or by somebody else.

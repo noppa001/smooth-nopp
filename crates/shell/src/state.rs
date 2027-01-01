@@ -247,6 +247,15 @@ pub enum Tab {
     Lyrics,
 }
 
+#[derive(Default)]
+pub struct Discord {
+    pub look: smooth_core::discord::Look,
+    /// The chats that were open, the last one first. They are not written down anywhere.
+    pub recent: Vec<smooth_core::discord::Chat>,
+    /// What the servers look like, by name.
+    pub pictures: HashMap<String, Rc<Bitmap>>,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Field {
     Search,
@@ -493,6 +502,16 @@ pub enum Act {
     Terminal(bool),
     Url(String),
     SteamHold(bool),
+    DiscordMute(bool),
+    DiscordDeafen(bool),
+    DiscordLeave,
+    /// Go to what a notification is about, which is the last one of its chat.
+    DiscordNote(u32),
+    /// Do away with all of its notifications.
+    DiscordClear,
+    /// The server with that name, and the chat with that path.
+    DiscordServer(String),
+    DiscordChat(String),
     /// Its downloads, in the window it has open if there is one.
     Downloads,
     Reveal(String),
@@ -986,6 +1005,7 @@ pub struct State {
     pub recent: Vec<(String, String)>,
     pub timer: Option<Timer>,
     pub steam: smooth_core::steam::Library,
+    pub discord: Discord,
     /// The games that are being played.
     pub playing: Vec<String>,
     /// A status just chosen, what Steam's files said before, and how long to trust it: they follow a little later.
@@ -1226,6 +1246,7 @@ impl State {
             recent: vec![],
             timer: None,
             steam: Default::default(),
+            discord: Default::default(),
             steam_status: None,
             playing: vec![],
             lifted: None,

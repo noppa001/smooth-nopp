@@ -464,6 +464,8 @@ Animation effects are switched off in Windows, so everything appears at once her
 A contrast theme is switched on in Windows, so its colours are used here too. = Windows-та контраст тақырып қосулы, сондықтан мұнда да соның түстері қолданылады.
 Transparency effects are switched off in Windows, so the glass is solid. = Windows-та мөлдірлік әсерлері өшірулі, сондықтан шыны тұтас.
 Power is being saved, so the glass is made from the wallpaper for now. = Қуат үнемделуде, сондықтан шыны әзірге тұсқағаздан жасалады.
+Look of Alt+Tab = Alt+Tab көрінісі
+3D cards = 3D карталар
 Place on the screen = Экрандағы орны
 Bottom = Төменде
 Top = Жоғарыда

@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 use windows::core::*;
 use windows::Win32::Foundation::*;
 use windows::Win32::NetworkManagement::IpHelper::*;
+use windows::Win32::Networking::WinSock::{IN6_ADDR, IN6_ADDR_0};
 use windows::Win32::Storage::FileSystem::*;
 use windows::Win32::System::Ioctl::*;
 use windows::Win32::System::Performance::*;
@@ -59,7 +60,13 @@ pub struct NetApp {
     pub connections: u32,
 }
 
-type ConnKey = (u32, u32, u32, u32);
+/// Local address and port, remote address and port. Those of IPv4 take up the first four bytes.
+type ConnKey = ([u8; 16], u32, [u8; 16], u32);
+fn v4(addr: u32) -> [u8; 16] {
+    let mut a = [0; 16];
+    a[..4].copy_from_slice(&addr.to_ne_bytes());
+    a
+}
 
 #[derive(Default)]
 pub struct Sampler {
@@ -72,7 +79,7 @@ pub struct Sampler {
     per_process: HashMap<u32, (u64, u64)>,
     process_total: u64,
     top_at: Option<Instant>,
-    /// `(bytes_in, bytes_out)` per established TCPv4 connection for `net_apps()`.
+    /// `(bytes_in, bytes_out)` per established TCP connection for `net_apps()`.
     per_conn: HashMap<ConnKey, (u64, u64)>,
     apps_at: Option<Instant>,
     /// `(creation_time, path)` per PID, and what Windows writes its list into.
@@ -361,7 +368,7 @@ impl Sampler {
     }
 
     /// Apps currently using the network, grouped by executable path.
-    /// Reads live TCPv4 byte deltas via `GetPerTcpConnectionEStats` (when permitted) and
+    /// Reads live byte deltas via `GetPerTcpConnectionEStats` (when permitted) and
     /// includes active non-loopback TCPv4/TCPv6 connection counts for every app.
     pub fn net_apps(&mut self, n: usize) -> Vec<NetApp> {
         let now = Instant::now();
@@ -373,32 +380,26 @@ impl Sampler {
         let mut exe_cache: HashMap<u32, Option<String>> = HashMap::new();
         let mut resolve = |pid: u32| -> Option<String> { exe_cache.entry(pid).or_insert_with(|| if pid == 0 { None } else { crate::util::process_path(pid).map(|p| p.to_lowercase()) }).clone() };
         let mut seen = HashMap::with_capacity(self.per_conn.len());
-        for (row, pid) in tcp4_connections() {
-            if is_loopback_v4(row.dwRemoteAddr) {
-                continue;
-            }
+        // Those of IPv6 count as much: most of the large sites are reached by it.
+        let v4s = tcp4_connections()
+            .into_iter()
+            .filter(|(r, _)| !is_loopback_v4(r.dwRemoteAddr))
+            .map(|(r, pid)| ((v4(r.dwLocalAddr), r.dwLocalPort, v4(r.dwRemoteAddr), r.dwRemotePort), pid, tcp4_estats(&r)));
+        let v6s = tcp6_connections().into_iter().filter(|(r, _)| !is_loopback_v6(&unsafe { r.RemoteAddr.u.Byte })).map(|(r, pid)| {
+            let key = unsafe { (r.LocalAddr.u.Byte, r.dwLocalPort, r.RemoteAddr.u.Byte, r.dwRemotePort) };
+            (key, pid, tcp6_estats(&r))
+        });
+        for (key, pid, carried) in v4s.chain(v6s) {
             let Some(exe) = resolve(pid) else { continue };
-            let key: ConnKey = (row.dwLocalAddr, row.dwLocalPort, row.dwRemoteAddr, row.dwRemotePort);
-            let mut down = 0.0;
-            let mut up = 0.0;
-            if let Some((rx, tx)) = tcp4_estats(&row) {
+            let e = by_exe.entry(exe).or_default();
+            e.2 += 1;
+            if let Some((rx, tx)) = carried {
                 if let (Some(secs), Some(&(rx0, tx0))) = (dt, self.per_conn.get(&key)) {
-                    down = rx.saturating_sub(rx0) as f64 / secs;
-                    up = tx.saturating_sub(tx0) as f64 / secs;
+                    e.0 += rx.saturating_sub(rx0) as f64 / secs;
+                    e.1 += tx.saturating_sub(tx0) as f64 / secs;
                 }
                 seen.insert(key, (rx, tx));
             }
-            let e = by_exe.entry(exe).or_default();
-            e.0 += down;
-            e.1 += up;
-            e.2 += 1;
-        }
-        for (remote, pid) in tcp6_connections() {
-            if is_loopback_v6(&remote) {
-                continue;
-            }
-            let Some(exe) = resolve(pid) else { continue };
-            by_exe.entry(exe).or_default().2 += 1;
         }
         self.per_conn = seen;
         self.apps_at = Some(now);
@@ -459,7 +460,7 @@ fn tcp4_connections() -> Vec<(MIB_TCPROW_LH, u32)> {
     }
 }
 
-fn tcp6_connections() -> Vec<([u8; 16], u32)> {
+fn tcp6_connections() -> Vec<(MIB_TCP6ROW, u32)> {
     const AF_INET6: u32 = 23;
     let mut size = 0u32;
     unsafe {
@@ -475,27 +476,48 @@ fn tcp6_connections() -> Vec<([u8; 16], u32)> {
         let count = table.dwNumEntries as usize;
         let max = buf.len().saturating_sub(4) / size_of::<MIB_TCP6ROW_OWNER_PID>();
         let rows = std::slice::from_raw_parts(table.table.as_ptr(), count.min(max));
-        rows.iter().filter(|r| r.dwState == MIB_TCP_STATE_ESTAB.0 as u32).map(|r| (r.ucRemoteAddr, r.dwOwningPid)).collect()
+        rows.iter()
+            .filter(|r| r.dwState == MIB_TCP_STATE_ESTAB.0 as u32)
+            .map(|r| {
+                let addr = |b: [u8; 16]| IN6_ADDR { u: IN6_ADDR_0 { Byte: b } };
+                let row = MIB_TCP6ROW {
+                    State: MIB_TCP_STATE_ESTAB,
+                    LocalAddr: addr(r.ucLocalAddr),
+                    dwLocalScopeId: r.dwLocalScopeId,
+                    dwLocalPort: r.dwLocalPort,
+                    RemoteAddr: addr(r.ucRemoteAddr),
+                    dwRemoteScopeId: r.dwRemoteScopeId,
+                    dwRemotePort: r.dwRemotePort,
+                };
+                (row, r.dwOwningPid)
+            })
+            .collect()
     }
 }
 
-fn tcp4_estats(row: &MIB_TCPROW_LH) -> Option<(u64, u64)> {
+/// What a connection has carried so far, in and out. It is counted from when it is first asked for.
+fn carried(get: impl Fn(&mut [u8], &mut [u8]) -> u32, set: impl Fn(&[u8]) -> u32) -> Option<(u64, u64)> {
     unsafe {
         let mut rw = TCP_ESTATS_DATA_RW_v0 { EnableCollection: false };
-        let rw_bytes = std::slice::from_raw_parts_mut(&mut rw as *mut _ as *mut u8, size_of::<TCP_ESTATS_DATA_RW_v0>());
         let mut rod = TCP_ESTATS_DATA_ROD_v0::default();
+        let rw_bytes = std::slice::from_raw_parts_mut(&mut rw as *mut _ as *mut u8, size_of::<TCP_ESTATS_DATA_RW_v0>());
         let rod_bytes = std::slice::from_raw_parts_mut(&mut rod as *mut _ as *mut u8, size_of::<TCP_ESTATS_DATA_ROD_v0>());
-        if GetPerTcpConnectionEStats(row, TcpConnectionEstatsData, Some(rw_bytes), 0, None, 0, Some(rod_bytes), 0) != 0 {
+        if get(rw_bytes, rod_bytes) != 0 {
             return None;
         }
         if !rw.EnableCollection {
             let on = TCP_ESTATS_DATA_RW_v0 { EnableCollection: true };
-            let on_bytes = std::slice::from_raw_parts(&on as *const _ as *const u8, size_of::<TCP_ESTATS_DATA_RW_v0>());
-            let _ = SetPerTcpConnectionEStats(row, TcpConnectionEstatsData, on_bytes, 0, 0);
+            set(std::slice::from_raw_parts(&on as *const _ as *const u8, size_of::<TCP_ESTATS_DATA_RW_v0>()));
             return None;
         }
         Some((rod.DataBytesIn, rod.DataBytesOut))
     }
+}
+fn tcp4_estats(row: &MIB_TCPROW_LH) -> Option<(u64, u64)> {
+    unsafe { carried(|rw, rod| GetPerTcpConnectionEStats(row, TcpConnectionEstatsData, Some(rw), 0, None, 0, Some(rod), 0), |on| SetPerTcpConnectionEStats(row, TcpConnectionEstatsData, on, 0, 0)) }
+}
+fn tcp6_estats(row: &MIB_TCP6ROW) -> Option<(u64, u64)> {
+    unsafe { carried(|rw, rod| GetPerTcp6ConnectionEStats(row, TcpConnectionEstatsData, Some(rw), 0, None, 0, Some(rod), 0), |on| SetPerTcp6ConnectionEStats(row, TcpConnectionEstatsData, on, 0, 0)) }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -828,7 +850,7 @@ mod tests {
         sort_net_apps(&mut apps);
         assert_eq!(apps.iter().map(|a| a.exe.as_str()).collect::<Vec<_>>(), ["busy", "idle_b", "idle_a"]);
         let mut s = Sampler { apps_at: Some(Instant::now()), ..Default::default() };
-        s.per_conn.insert((1, 2, 3, 4), (10, 20));
+        s.per_conn.insert((v4(1), 2, v4(3), 4), (10, 20));
         s.clear_net();
         assert!(s.per_conn.is_empty());
         assert!(s.apps_at.is_none());

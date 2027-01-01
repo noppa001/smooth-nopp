@@ -461,6 +461,8 @@ Animation effects are switched off in Windows, so everything appears at once her
 A contrast theme is switched on in Windows, so its colours are used here too. = În Windows este activată o temă de contrast, așa că și aici se folosesc culorile ei.
 Transparency effects are switched off in Windows, so the glass is solid. = Efectele de transparență sunt dezactivate în Windows, așa că sticla este uni.
 Power is being saved, so the glass is made from the wallpaper for now. = Se economisește energie, așa că deocamdată sticla se face din imaginea de fundal.
+Look of Alt+Tab = Aspectul Alt+Tab
+3D cards = Carduri 3D
 Place on the screen = Loc pe ecran
 Bottom = Jos
 Top = Sus

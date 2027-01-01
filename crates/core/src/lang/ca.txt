@@ -467,6 +467,8 @@ Animation effects are switched off in Windows, so everything appears at once her
 A contrast theme is switched on in Windows, so its colours are used here too. = Hi ha un tema de contrast activat a Windows, així que aquí també se'n fan servir els colors.
 Transparency effects are switched off in Windows, so the glass is solid. = Els efectes de transparència estan desactivats a Windows, així que el vidre és opac.
 Power is being saved, so the glass is made from the wallpaper for now. = S'està estalviant energia, així que de moment el vidre es fa amb el fons de pantalla.
+Look of Alt+Tab = Aspecte d'Alt+Tab
+3D cards = Targetes 3D
 Place on the screen = Posició a la pantalla
 Bottom = A baix
 Top = A dalt

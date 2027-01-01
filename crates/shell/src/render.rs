@@ -361,6 +361,15 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             st.pointed = st.switch.get(st.selected).copied();
             What::Switcher
         }
+        "switcher-bare" => {
+            st.cfg.switcher.bare = true;
+            What::Switcher
+        }
+        "switcher-cards" | "switcher-cards-bare" => {
+            st.cfg.switcher.look = smooth_core::config::SwitcherLook::Cards;
+            st.cfg.switcher.bare = name.ends_with("bare");
+            What::Switcher
+        }
         "t3-chat" | "t3-new" | "t3-none" => {
             use smooth_core::agents::{Agent, ChatMessage, ChatRole, Phase, Project, ProviderOption};
             let chat = &mut st.t3_chat;
@@ -555,6 +564,34 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                 _ => {}
             }
             What::Widget(Island::Steam)
+        }
+        "discord" | "discord-few" | "discord-off" | "discord-muted" | "discord-bar" => {
+            use smooth_core::discord::{server, Chat};
+            let chat = |id: u64, name: &str, server: &str| Chat { path: format!("/channels/@me/{id}"), name: name.into(), server: server.into() };
+            let l = &mut st.discord.look;
+            (l.there, l.muted, l.deaf, l.call) = (name != "discord-off", Some(name == "discord-muted"), Some(name == "discord-muted"), Some("Lounge".into()));
+            l.servers =
+                ["Unread messages, Tea and biscuits", "3 mentions, Garden club", "Film night", "Unread messages, Lantern Road", "Chess"].iter().enumerate().map(|(i, s)| server(s, i == 2)).collect();
+            st.discord.recent = vec![chat(1, "#evening-chat", "Film night"), chat(2, "@Robin", ""), chat(3, "#seeds", "Garden club")];
+            for (i, (title, body)) in [("Robin", "are you coming online later?"), ("Alex (#seeds, Spring)", "the tomatoes are up"), ("Robin", "hello?")].into_iter().enumerate() {
+                let n = os::notify::Note { id: 900 + i as u32, app: "Discord".into(), title: title.into(), body: body.into(), ..st.notes[0].clone() };
+                st.notes.push(n);
+            }
+            for (i, name) in ["Tea and biscuits", "Garden club"].into_iter().enumerate() {
+                let bgra = (0..40 * 40).flat_map(|p| [60 + 90 * i as u8, (p % 40 * 5) as u8, (p / 40 * 5) as u8, 255]).collect();
+                st.discord.pictures.insert(name.into(), Bitmap::new(40, 40, bgra));
+            }
+            if name == "discord-few" {
+                st.notes.clear();
+                st.discord.recent.clear();
+                (st.discord.look.call, st.discord.look.servers) = (None, vec![]);
+            }
+            st.cfg.bar.order.retain(|i| !matches!(i, Island::Wallpaper | Island::Github | Island::Ai | Island::Steam | Island::Discord));
+            st.cfg.bar.order.insert(0, Island::Discord);
+            if name == "discord-bar" {
+                return Some(vec![]);
+            }
+            What::Widget(Island::Discord)
         }
         "menu-steam-status" => {
             games(st);
@@ -1016,6 +1053,18 @@ pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect, scroll: f3
         for (_, r) in &out.thumbs {
             p.fill_gradient(*r, 9.0, &[(0.0, rgb(0x2b3350)), (1.0, rgb(0x10131f))], false);
         }
+        if let Some(f) = &out.fan {
+            // Flat, but in the right places.
+            let mut cards: Vec<_> = f.cards.iter().filter_map(|c| Some((c, views::switcher::strip(c.away, f.at, f.size)?))).collect();
+            cards.sort_by_key(|c| std::cmp::Reverse(c.0.away.unsigned_abs()));
+            for (c, r) in cards {
+                p.fill_gradient(r, 9.0, &[(0.0, rgb(0x2b3350)), (1.0, rgb(0x10131f))], false);
+                p.stroke(r, 9.0, if c.away == 0 { 2.0 } else { 1.0 }, if c.away == 0 { st.pal.accent } else { st.pal.line });
+                if c.away == 0 {
+                    draw_sprite(p, &st.pal, &c.icon, r.center(56.0, 56.0));
+                }
+            }
+        }
         if let Some((r, h)) = out.body {
             p.clip(r);
             p.inner(rect(r.x, r.y - scroll.min(h - r.h).max(0.0), r.w, h), |p| {
@@ -1116,7 +1165,9 @@ fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], open: Option<&What>, screen: 
             }
             Some(x) => {
                 let r = rect(40.0, 40.0, w - 80.0, h - 80.0);
-                glass(p, st, r, views::radius(st, x, (r.w, r.h)));
+                if *x != What::Switcher || !views::switcher::bare(st) {
+                    glass(p, st, r, views::radius(st, x, (r.w, r.h)));
+                }
                 let Some(island) = row else {
                     view(p, st, ctx, x, r, scroll);
                     if let Some(f) = st.start_folder().filter(|_| *x == What::Start) {
