@@ -114,6 +114,8 @@ pub enum Cmd {
     PreferSpotify(bool),
     /// Follow the one in this place.
     Source(usize),
+    /// Follow whoever plays again, and not the one that was chosen.
+    Anyone,
     Players,
     Preview(u64, Button),
 }
@@ -428,8 +430,8 @@ pub fn start(post: Post<Option<Track>>, post_players: Post<Vec<Player>>) -> Send
                 Some(Cmd::Source(i)) => all.get(i).map(|s| (s.clone(), name(s))),
                 _ => None,
             };
-            let turn = other.is_some();
-            picked = other.or(picked);
+            let turn = other.is_some() || wish == Some(Cmd::Anyone);
+            picked = other.or(picked.filter(|_| wish != Some(Cmd::Anyone)));
             let quiet = QUIET.lock().unwrap().clone();
             let playing_s = |s: &Session| s.GetPlaybackInfo().and_then(|i| i.PlaybackStatus()).is_ok_and(|st| st == GlobalSystemMediaTransportControlsSessionPlaybackStatus::Playing);
             if news.sessions || turn || watch.is_none() || news.players && !quiet.is_empty() {

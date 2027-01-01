@@ -1735,11 +1735,15 @@ fn music_keys(ui: &mut Ui, st: &State, t: &smooth_platform::media::Track, room: 
     // A song runs from left to right in every language.
     let play = if t.playing { (g::PAUSE, tr("Pause")) } else { (g::PLAY, tr("Play")) };
     let mut keys = vec![(t.can_prev, g::PREV, tr("Previous"), Cmd::Prev, c.text), (true, play.0, play.1, Cmd::Toggle, c.text), (t.can_next, g::NEXT, tr("Next"), Cmd::Next, c.text)];
+    let many = t.sources > 1;
     // These two only where there is room for them.
-    if t.can_shuffle && t.can_repeat && room.w >= KEY * 5.0 + KEY_ROOM {
+    if t.can_shuffle && t.can_repeat && room.w >= KEY * (5.0 + many as u8 as f32) + KEY_ROOM {
         keys.insert(0, (true, g::SHUFFLE, "Shuffle", Cmd::Shuffle, if t.shuffle { tint } else { c.dim }));
         let (glyph, label) = if t.repeat == Repeat::One { (g::REPEAT_ONE, "Repeat one") } else { (g::REPEAT, "Repeat") };
         keys.push((true, glyph, label, Cmd::Repeat, if t.repeat == Repeat::Off { c.dim } else { tint }));
+    }
+    if many && room.w >= KEY * (keys.len() + 1) as f32 + KEY_ROOM {
+        keys.push((true, g::SWITCH, tr("Another player"), Cmd::Source(t.source.map_or(0, |i| (i + 1) % t.sources)), c.dim));
     }
     if st.rtl {
         keys.reverse();
@@ -1856,7 +1860,8 @@ fn tells(f: &mut Flow, st: &State, ctx: Ctx, what: Pill, wide: f32) {
             });
             f.gap(10.0);
             let w = f.sh.measure(&t.title, 13.0, 600, None).0.max(f.sh.measure(&t.artist, 11.5, 400, None).0).ceil() + 2.0;
-            let shown = w.clamp(60.0, 210.0);
+            // With several players there is one more key to be had.
+            let shown = w.clamp(if t.sources > 1 { 96.0 } else { 60.0 }, 210.0);
             let keys = st.keys.filter(|k| k.monitor == ctx.monitor && st.cfg.pill.keys);
             let from = f.x;
             // While they are there the pill stays as wide as it was, or they would run away from the pointer with the next song.

@@ -436,7 +436,7 @@ fn keys_of(p: Page) -> &'static [&'static str] {
             "look.glass_border",
         ],
         Page::Motion => &["look.animations", "look.style", "look.speed", "look.press", "look.marquee"],
-        Page::Music => &["home.media", "home.prefer_spotify", "home.in_quick", "home.new_songs", "pill.music", "pill.keys", "pill.progress", "pill.player", "pill.lyrics"],
+        Page::Music => &["home.media", "home.prefer_spotify", "home.all_players", "home.hide_paused", "home.in_quick", "home.new_songs", "pill.music", "pill.keys", "pill.progress", "pill.player", "pill.lyrics"],
         Page::Steam => &["steam.only_downloads", "steam.favourites_only", "steam.recent", "steam.status", "bar.bits"],
         Page::Devices => &["bar.mouse_battery"],
         Page::Bar => &[
@@ -1164,6 +1164,8 @@ fn music(l: &mut List) {
     l.section("Player");
     l.toggle(tr("Music"), "In the home panel", cfg.home.media, |c| c.home.media ^= true);
     l.toggle("Prefer Spotify", "Follow Spotify when multiple media players are open", cfg.home.prefer_spotify, |c| c.home.prefer_spotify ^= true);
+    l.toggle("Hide the player when paused", "A few seconds after, everywhere. It is back when something plays", cfg.home.hide_paused, |c| c.home.hide_paused ^= true);
+    l.toggle("Show all players", "The others stand below the song, each with a button of its own", cfg.home.all_players, |c| c.home.all_players ^= true);
     l.toggle("Player in quick settings", "The song and its buttons at the top of Win+A, while there is something to play", cfg.home.in_quick, |c| c.home.in_quick ^= true);
     l.section(tr("Pill"));
     l.toggle(tr("Music"), tr("What plays is listed below, so that you can leave it out"), cfg.pill.music, |c| c.pill.music ^= true);

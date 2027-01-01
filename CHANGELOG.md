@@ -5,6 +5,8 @@ Only what is different from the original. For everything else see the
 
 ## 0.7.1-nopp.5
 
+- The player can go away a few seconds after a pause, until something plays again.
+- All players can be listed below the song, and the music keys of the pill have one for another player.
 - Settings → About leads to what is new in the version you have.
 - Fixed: a click on a message at the top of the screen did nothing for updates, downloads, AI agents and apps that want attention.
 

@@ -958,6 +958,8 @@ pub struct State {
     pub louder: Option<(String, f32)>,
     /// A new song, or one that was stopped or went on, is shown until then.
     pub song_until: Option<Instant>,
+    /// Paused music is not shown any more, as the settings want it. It is back when something plays.
+    pub let_go: bool,
     /// Until then the pill of an upright bar lies down for what has begun, see `pill_news`.
     pub told_until: Option<Instant>,
     /// The screen where a panel is open in the place an upright pill would lie down in.
@@ -1209,6 +1211,7 @@ impl State {
             volume_until: None,
             louder: None,
             song_until: None,
+            let_go: false,
             told_until: None,
             no_place: Cell::new(None),
             lyrics: None,
@@ -1677,6 +1680,11 @@ impl State {
     }
     fn heard(&self, t: &os::media::Track) -> bool {
         self.cfg.pill.music && !self.cfg.pill.quiet.contains(&t.app)
+    }
+    /// Whether this is to be shown. Nothing that only waits is, once paused music has been put away.
+    pub fn lets_in(&mut self, t: Option<&os::media::Track>) -> bool {
+        self.let_go &= !t.is_some_and(|t| t.playing);
+        !self.let_go
     }
     /// The number of the line that is being sung.
     pub fn line(&self) -> Option<usize> {
@@ -2150,6 +2158,19 @@ pub mod tests {
         st.notif_waiting = vec![(toast("waits"), short)];
         st.told_more(long, |t| t.to = To::Flash);
         assert!(st.notif_waiting[0].0.to == To::Flash && st.notif_waiting[0].1 == long && to(&st)[0].0);
+    }
+    #[test]
+    fn music_that_was_put_away_is_back_when_it_plays() {
+        let look = os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None };
+        let mut st = State::new(Default::default(), look);
+        let (paused, playing) = (track("video", false), track("video", true));
+        assert!(st.lets_in(Some(&paused)), "a pause alone hides nothing");
+        st.let_go = true;
+        for t in [Some(&paused), None, Some(&track("other", false))] {
+            assert!(!st.lets_in(t));
+        }
+        assert!(st.lets_in(Some(&playing)));
+        assert!(st.lets_in(Some(&paused)), "the next pause is another one");
     }
     #[test]
     fn small_news_wait_for_each_other() {

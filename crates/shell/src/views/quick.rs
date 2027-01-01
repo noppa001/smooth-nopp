@@ -580,7 +580,7 @@ fn player(ui: &mut Ui, r: Rect, t: &smooth_platform::media::Track) {
     let other = Cmd::Source(t.source.map_or(0, |i| (i + 1) % t.sources.max(1)));
     // From the right.
     let mut keys = [
-        (t.sources > 1, g::CAST, tr("Another player"), other),
+        (t.sources > 1, g::SWITCH, tr("Another player"), other),
         (t.can_next, g::NEXT, tr("Next"), Cmd::Next),
         (true, toggle.0, toggle.1, Cmd::Toggle),
         (t.can_prev, g::PREV, tr("Previous"), Cmd::Prev),

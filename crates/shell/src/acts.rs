@@ -346,6 +346,12 @@ impl App {
                             self.dirty |= topic::MEDIA;
                         }
                     }
+                    // One that is paused stays for as long as somebody points at it.
+                    media::Cmd::Source(_) => {
+                        if let Some(k) = &mut self.st.keys {
+                            k.hold = true;
+                        }
+                    }
                     media::Cmd::Shuffle => {
                         if let Some(t) = &mut self.st.track {
                             t.shuffle = !t.shuffle;

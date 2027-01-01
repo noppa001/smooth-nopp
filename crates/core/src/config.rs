@@ -1133,6 +1133,10 @@ pub struct Home {
     pub in_quick: bool,
     /// Prefer Spotify when several media apps expose Windows SMTC sessions.
     pub prefer_spotify: bool,
+    /// All that offer something to play are listed below the song.
+    pub all_players: bool,
+    /// Nothing is shown of the music a few seconds after it was paused, until something plays again.
+    pub hide_paused: bool,
     /// A click on the clock opens the calendar, and otherwise all of Home.
     pub in_place: bool,
     pub focus_minutes: i64,
@@ -1510,6 +1514,8 @@ impl Default for Home {
             notifications: true,
             calendar: false,
             in_place: true,
+            all_players: false,
+            hide_paused: false,
             seconds: false,
             in_quick: false,
             prefer_spotify: true,

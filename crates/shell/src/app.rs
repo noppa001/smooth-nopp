@@ -57,6 +57,8 @@ fn measure_every(on_bar: bool, opened: bool, game: bool, looks: u32) -> Option<u
 /// Things that happen at a time.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tick {
+    /// Nothing more is shown of music that is paused.
+    MusicAway,
     /// A battery was low a moment ago. See whether it still is.
     LowBattery,
     /// Say in the pill what has waited for something else.
@@ -242,6 +244,8 @@ fn replace_pictures(have: &mut HashMap<isize, Rc<Bitmap>>, new: Vec<(isize, os::
     !same
 }
 
+/// How long music has to be paused before nothing is shown of it. Between two songs it may be for a moment.
+const PAUSE: Duration = Duration::from_secs(5);
 /// So long the same news about a Bluetooth device are not told again.
 const DEVICE_NEWS: Duration = Duration::from_secs(8);
 /// About the batteries of Bluetooth devices.
@@ -473,6 +477,8 @@ pub struct App {
     /// What was told last about a Bluetooth device, which one it was, and when.
     device_news: Option<(u128, net::News, Instant)>,
     hints: crate::state::Hints,
+    /// The paused music that is not shown.
+    held_back: Option<media::Track>,
     low: smooth_core::bluetooth::LowBatteries,
     /// The drives that can be pulled out, once they are known.
     drives: Option<Vec<os::drives::Drive>>,
@@ -678,6 +684,7 @@ impl App {
             devices: Devices { watched: false, fresh: false, next: Instant::now() },
             device_news: None,
             hints: Default::default(),
+            held_back: None,
             low: Default::default(),
             drives: None,
             memory: store::load(&crate::update::memory_file()),
@@ -1195,6 +1202,7 @@ impl App {
                 self.track(t);
             }
             Tick::Hint => self.next_hint(),
+            Tick::MusicAway => self.music_away(),
             Tick::LowBattery => self.low_batteries(),
             Tick::Pill => {
                 self.next_hint();
@@ -1950,12 +1958,40 @@ impl App {
             }
         }
         self.dirty |= topic::MEDIA;
+        self.music_away();
         self.lyrics();
         if self.st.track.is_none() && self.panel() == Some(&What::Player) {
             self.close(false);
         }
     }
 
+    /// Paused music goes after a while, if the settings want that. The player itself stays as it is. Not while somebody looks
+    /// at it, who may want to go on with it.
+    fn music_away(&mut self) {
+        self.cancel(Tick::MusicAway);
+        if !self.st.cfg.home.hide_paused {
+            if std::mem::take(&mut self.st.let_go) {
+                let t = self.held_back.take();
+                self.track(t);
+            }
+            return;
+        }
+        let Some(since) = self.st.silent.filter(|_| self.st.track.is_some()) else { return };
+        let seen = self.st.keys.is_some() || matches!(self.panel(), Some(What::Home | What::Player | What::Quick(_)));
+        if seen {
+            self.after(Tick::MusicAway, 1000);
+        } else if since.elapsed() < PAUSE {
+            self.at(Tick::MusicAway, since + PAUSE);
+        } else {
+            self.held_back = self.st.track.clone();
+            self.next_track = None;
+            self.cancel(Tick::Song);
+            // Another one that plays is to be seen, even if this one was chosen.
+            let _ = self.to.media.send(media::Cmd::Anyone);
+            self.track(None);
+            self.st.let_go = true;
+        }
+    }
     pub fn message(&mut self, m: Msg) {
         let st = &mut self.st;
         match m {
@@ -1965,6 +2001,10 @@ impl App {
                 self.dirty |= topic::PLAYERS;
             }
             Msg::Track(t) => {
+                if !st.lets_in(t.as_ref()) {
+                    self.held_back = t;
+                    return;
+                }
                 if st.between_songs(t.as_ref(), self.shown.panel.is_some() || st.keys.is_some()) {
                     self.next_track = t;
                     self.after(Tick::Song, 350);
@@ -4880,6 +4920,9 @@ impl App {
         }
         if now.general.updates && !was.general.updates {
             self.look_for_update();
+        }
+        if was.home.hide_paused != now.home.hide_paused {
+            self.music_away();
         }
         if was.pill.usb != now.pill.usb {
             self.drives = None;

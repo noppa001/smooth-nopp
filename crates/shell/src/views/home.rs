@@ -46,6 +46,18 @@ fn weeks(st: &State) -> usize {
 
 /// How tall the song is.
 const PLAYER: f32 = 116.0;
+/// And each of the other players below it, of which there is room for a few.
+const OTHER: f32 = 44.0;
+const OTHERS: usize = 4;
+/// The other players, if they are to be seen, each with its place among all.
+fn others(st: &State) -> impl Iterator<Item = (usize, &smooth_platform::media::Player)> {
+    let t = st.track.as_ref().filter(|t| st.cfg.home.all_players && t.source.is_some() && st.players.len() == t.sources);
+    let own = t.and_then(|t| t.source);
+    st.players.iter().enumerate().filter(move |(i, _)| own.is_some_and(|o| o != *i)).take(OTHERS)
+}
+fn player_height(st: &State) -> f32 {
+    PLAYER + others(st).count() as f32 * OTHER
+}
 /// What there is room for.
 struct Parts {
     media: bool,
@@ -58,7 +70,7 @@ impl Parts {
     fn height(&self, st: &State, weeks: usize) -> f32 {
         let mut y = PAD + 50.0 + 12.0;
         if self.media {
-            y += PLAYER + 10.0;
+            y += player_height(st) + 10.0;
         }
         if self.timer {
             y += 52.0 + 10.0;
@@ -111,11 +123,11 @@ pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
 }
 
 pub fn player_size(st: &State) -> (f32, f32) {
-    (W, PAD * 2.0 + 116.0 + if tab(st) == Some(Tab::Lyrics) { 10.0 + LIST } else { 0.0 })
+    (W, PAD * 2.0 + player_height(st) + if tab(st) == Some(Tab::Lyrics) { 10.0 + LIST } else { 0.0 })
 }
 pub fn draw_player(ui: &mut Ui) {
     let mut a = ui.p.area().inset(PAD, PAD);
-    media(ui, a.cut_top(116.0));
+    media(ui, a.cut_top(player_height(ui.st)));
     a.cut_top(10.0);
     if tab(ui.st) == Some(Tab::Lyrics) {
         match rows(ui.st, Tab::Lyrics) {
@@ -159,7 +171,7 @@ pub fn draw(ui: &mut Ui) {
     ui.text(&date, rect(head.x, head.y + 28.0, head.w, 18.0), 12.5, 400, c.dim);
 
     if parts.media {
-        media(ui, a.cut_top(PLAYER));
+        media(ui, a.cut_top(player_height(st)));
         a.cut_top(10.0);
     }
     if parts.timer {
@@ -251,6 +263,12 @@ fn media(ui: &mut Ui, r: Rect) {
     let tint = music_color(st);
     let open = player_open(st, &t.app);
     ui.wash(r, 18.0, tint, 0.07);
+    let mut rows = r;
+    let r = rows.cut_top(PLAYER);
+    let listed = others(st).count() > 0;
+    for (i, p) in others(st) {
+        other(ui, rows.cut_top(OTHER), i, p);
+    }
     let mut a = r.inset(12.0, 12.0);
     let cover = a.cut_left(92.0);
     match &st.cover {
@@ -266,12 +284,12 @@ fn media(ui: &mut Ui, r: Rect) {
     }
     a.cut_left(14.0);
     let mut top = a.cut_top(40.0);
-    if t.sources > 1 {
+    if t.sources > 1 && !listed {
         use smooth_platform::media::Cmd;
         // With a dot for each, one goes straight to the right one. A long row of them says nothing.
         let dots = if t.sources <= 5 { t.sources } else { 0 };
         let b = top.cut_right((dots as f32 * 13.0).max(30.0));
-        ui.icon_button(rect(b.cx() - 14.0, b.y - 3.0, 28.0, 28.0), g::CAST, tr("Another player"), Act::Media(Cmd::Source(t.source.map_or(0, |i| (i + 1) % t.sources))));
+        ui.icon_button(rect(b.cx() - 14.0, b.y - 3.0, 28.0, 28.0), g::SWITCH, tr("Another player"), Act::Media(Cmd::Source(t.source.map_or(0, |i| (i + 1) % t.sources))));
         for i in 0..dots {
             let r = rect(b.cx() + (i as f32 - dots as f32 / 2.0) * 13.0, b.y + 25.0, 13.0, 15.0);
             let on = t.source == Some(i);
@@ -333,6 +351,27 @@ fn media(ui: &mut Ui, r: Rect) {
     transport_keys(ui, keys.cut_left(120.0), t.playing, t.can_prev.then_some(Cmd::Prev), Some(Cmd::Toggle), t.can_next.then_some(Cmd::Next));
     keys.cut_left(16.0);
     loudness(ui, keys, &t.app);
+}
+
+/// Another player below the one that is shown. A click puts it in its place.
+fn other(ui: &mut Ui, r: Rect, i: usize, p: &smooth_platform::media::Player) {
+    use smooth_platform::media::{Button, Cmd};
+    let (st, c) = (ui.st, ui.c);
+    let (name, state) = (player_name(st, &p.app), if p.playing { "Playing" } else { tr("Paused") });
+    let row = rect(r.x + 6.0, r.y, r.w - 12.0, r.h - 4.0);
+    ui.spot(row, &name, 12.0, Act::Media(Cmd::Source(i))).detail = state.into();
+    let mut a = row.inset(8.0, 0.0);
+    ui.picture(&IconRef::App(p.app.clone()), a.cut_left(24.0).center(24.0, 24.0));
+    a.cut_left(12.0);
+    if p.can_play_pause {
+        let (glyph, label, button) = if p.playing { (g::PAUSE, tr("Pause"), Button::Pause) } else { (g::PLAY, tr("Play"), Button::Play) };
+        ui.icon_button(a.cut_right(32.0).center(30.0, 30.0), glyph, &format!("{label}: {name}"), Act::Media(Cmd::Preview(p.key, button)));
+        a.cut_right(8.0);
+    }
+    let w = ui.p.measure(state, 12.0, 400) + 4.0;
+    ui.right(state, a.cut_right(w), 12.0, 400, c.dim);
+    a.cut_right(8.0);
+    ui.text(&name, a, 13.0, 600, c.text);
 }
 
 /// The volume of the program that plays, not of the computer.
@@ -805,6 +844,26 @@ mod tests {
         assert_eq!((list.h, total), (4.0 * EVENT, 7.0 * EVENT));
         let rows = easel.draw(&st, ctx, (list.w, total), day).spots;
         assert_eq!(rows.iter().filter(|s| matches!(s.act, Act::EventDelete(_))).count(), 7);
+    }
+    #[test]
+    fn all_players_are_listed_if_wanted() {
+        let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None };
+        let mut st = State::new(Default::default(), look);
+        let player = |key, app: &str| smooth_platform::media::Player { key, app: app.into(), playing: false, can_play_pause: true, can_prev: false, can_next: false };
+        st.players = (0..7).map(|i| player(i, "a")).collect();
+        let mut t = crate::state::tests::track("a", true);
+        (t.source, t.sources) = (Some(1), 7);
+        st.track = Some(t);
+        let alone = player_height(&st);
+        assert_eq!((alone, others(&st).count()), (PLAYER, 0));
+        st.cfg.home.all_players = true;
+        assert_eq!(others(&st).map(|o| o.0).collect::<Vec<_>>(), [0, 2, 3, 4], "a few of them, without the one above");
+        assert_eq!(player_height(&st), alone + 4.0 * OTHER);
+        // The list and the song come one after the other. Until they fit together nobody knows which is which.
+        st.players.pop();
+        assert_eq!(others(&st).count(), 0);
+        st.track = None;
+        assert_eq!(others(&st).count(), 0);
     }
     #[test]
     fn a_new_event_can_be_typed_on_a_low_screen() {
