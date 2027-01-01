@@ -1766,7 +1766,12 @@ fn music_keys(ui: &mut Ui, st: &State, t: &smooth_platform::media::Track, room: 
             continue;
         }
         if can {
-            ui.spot(r, label, 16.0, Act::Media(cmd));
+            // The one for another player says which one that is.
+            let tip = match cmd {
+                Cmd::Source(i) => super::home::player_at(st, i).map_or(label.to_string(), |name| pair(label, name)),
+                _ => label.to_string(),
+            };
+            ui.spot(r, label, 16.0, Act::Media(cmd)).tip = Some(tip);
         } else {
             // It keeps its place, so that the others keep theirs.
             ui.spot(r, label, 0.0, Act::None).glow = None;

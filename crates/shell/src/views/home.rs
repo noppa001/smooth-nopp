@@ -49,6 +49,11 @@ const PLAYER: f32 = 116.0;
 /// And each of the other players below it, of which there is room for a few.
 const OTHER: f32 = 44.0;
 const OTHERS: usize = 4;
+/// What the player in this place is called, if the list of them fits to the song.
+pub fn player_at(st: &State, i: usize) -> Option<String> {
+    let fits = st.track.as_ref().is_some_and(|t| t.sources == st.players.len());
+    st.players.get(i).filter(|_| fits).map(|p| player_name(st, &p.app))
+}
 /// The other players, if they are to be seen, each with its place among all.
 fn others(st: &State) -> impl Iterator<Item = (usize, &smooth_platform::media::Player)> {
     let t = st.track.as_ref().filter(|t| st.cfg.home.all_players && t.source.is_some() && st.players.len() == t.sources);
@@ -289,12 +294,14 @@ fn media(ui: &mut Ui, r: Rect) {
         // With a dot for each, one goes straight to the right one. A long row of them says nothing.
         let dots = if t.sources <= 5 { t.sources } else { 0 };
         let b = top.cut_right((dots as f32 * 13.0).max(30.0));
-        ui.icon_button(rect(b.cx() - 14.0, b.y - 3.0, 28.0, 28.0), g::SWITCH, tr("Another player"), Act::Media(Cmd::Source(t.source.map_or(0, |i| (i + 1) % t.sources))));
+        let next = t.source.map_or(0, |i| (i + 1) % t.sources);
+        let label = tr("Another player");
+        ui.icon_button(rect(b.cx() - 14.0, b.y - 3.0, 28.0, 28.0), g::SWITCH, label, Act::Media(Cmd::Source(next))).tip = Some(player_at(st, next).map_or(label.into(), |name| pair(label, name)));
         for i in 0..dots {
             let r = rect(b.cx() + (i as f32 - dots as f32 / 2.0) * 13.0, b.y + 25.0, 13.0, 15.0);
             let on = t.source == Some(i);
             ui.p.circle(r.cx(), r.cy(), if on { 3.0 } else { 2.5 }, if on { c.text } else { c.faint });
-            let who = st.players.get(i).filter(|_| st.players.len() == t.sources).map(|p| player_name(st, &p.app));
+            let who = player_at(st, i);
             let s = ui.spot(r, who.as_deref().unwrap_or(tr("Another player")), 6.5, Act::Media(Cmd::Source(i)));
             s.role = Role::Toggle(on);
             s.tip = who;
