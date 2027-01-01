@@ -369,7 +369,7 @@ fn whole(st: &State, i: Island, monitor: isize) -> Option<(String, Act)> {
                 [a, ..] if a.by != Maker::T3 => (a.by.name().into(), Act::Agent(a.id.clone())),
                 _ => ("T3 Code".into(), st.t3().map_or(Act::Toggle(What::Home), |a| Act::App(a.id.clone()))),
             },
-            Pill::Work => st.work().map(|(_, app, p)| (pair(&st.app_name(app), far(p)), Act::Toggle(What::Work)))?,
+            Pill::Work => st.work().map(|(_, app, p)| (pair(&st.app_name(app), far(p)), Act::Toggle(What::Home)))?,
             Pill::Hint => (st.hint.as_ref().map(|h| format!("{} {}", h.what, h.how).trim().into())?, Act::Toggle(What::Home)),
             Pill::Shot => (tr("Screenshot").into(), Act::Open(What::Shot)),
             Pill::Code => (pair(tr("Copy"), &st.code.as_ref()?.digits), Act::CopyCode),
@@ -2549,7 +2549,7 @@ mod tests {
             (whole(st, Island::Pill, 0), size(st, &sh, ctx, Island::Pill).0)
         };
         let (begins, going) = (at(&mut st, 4, Pace::Going), at(&mut st, 45, Pace::Going));
-        assert!(matches!(&going.0, Some((name, Act::Toggle(What::Work))) if name.contains("Browser") && name.contains("45%")));
+        assert!(matches!(&going.0, Some((name, Act::Toggle(What::Home))) if name.contains("Browser") && name.contains("45%")));
         assert_eq!(begins.1, going.1, "it does not move with every number");
         assert!(matches!(at(&mut st, 45, Pace::Paused).0, Some((name, _)) if name.contains("Paused")));
         for edge in [Edge::Left, Edge::Right] {

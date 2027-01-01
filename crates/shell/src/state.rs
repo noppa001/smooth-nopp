@@ -86,8 +86,6 @@ pub enum What {
     Home,
     /// The music card of Home on its own.
     Player,
-    /// How far the apps are with downloads, copies and the like.
-    Work,
     /// The whole month, which the clock can open.
     Calendar,
     Start,

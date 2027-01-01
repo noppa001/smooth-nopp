@@ -7,7 +7,7 @@ Only what is different from the original. For everything else see the
 
 - The player can go away a few seconds after a pause, until something plays again.
 - All players can be listed below the song, and the music keys of the pill have one for another player.
-- The pill shows how far an app is with a download, a copy or an installation, if the app says so. A click lists all of them.
+- The pill shows how far an app is with a download, a copy or an installation, if the app says so. A click opens Home, which lists all of them below the player.
 - The music keys of the pill say what they do.
 - Settings → About leads to what is new in the version you have.
 - Fixed: a click on a message at the top of the screen did nothing for updates, downloads, AI agents and apps that want attention.

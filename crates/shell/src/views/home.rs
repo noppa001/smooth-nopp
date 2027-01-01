@@ -66,6 +66,8 @@ fn player_height(st: &State) -> f32 {
 /// What there is room for.
 struct Parts {
     media: bool,
+    /// How many of the apps that are at work.
+    work: usize,
     timer: bool,
     /// How tall the list under the tabs is.
     list: Option<f32>,
@@ -76,6 +78,9 @@ impl Parts {
         let mut y = PAD + 50.0 + 12.0;
         if self.media {
             y += player_height(st) + 10.0;
+        }
+        if self.work > 0 {
+            y += work_height(self.work) + 10.0;
         }
         if self.timer {
             y += 52.0 + 10.0;
@@ -94,10 +99,10 @@ impl Parts {
 /// list gets shorter. What is above the calendar leaves only for the whole month, and is back when that is closed.
 fn parts(st: &State, ctx: Ctx) -> Parts {
     let (h, room) = (&st.cfg.home, crate::layout::room(st, ctx));
-    let mut p = Parts { media: h.media && st.track.is_some(), timer: h.timer, list: tab(st).map(|_| SHORT), events: 1 };
+    let mut p = Parts { media: h.media && st.track.is_some(), work: st.works().len().min(WORKS), timer: h.timer, list: tab(st).map(|_| SHORT), events: 1 };
     if h.calendar && st.month {
         // As for the longest month, so that nothing comes and goes from one to the next.
-        let leaving: [fn(&mut Parts); 3] = [|p| p.list = None, |p| p.timer = false, |p| p.media = false];
+        let leaving: [fn(&mut Parts); 4] = [|p| p.list = None, |p| p.timer = false, |p| p.work = 0, |p| p.media = false];
         for leave in leaving {
             if p.height(st, 6) > room {
                 leave(&mut p);
@@ -105,6 +110,9 @@ fn parts(st: &State, ctx: Ctx) -> Parts {
         }
     }
     let weeks = weeks(st);
+    while p.work > 1 && p.height(st, weeks) > room {
+        p.work -= 1;
+    }
     let more = ((room - p.height(st, weeks)) / EVENT).max(0.0) as usize;
     p.events = st.agenda(st.day).len().min(EVENTS).min(1 + more).max(1);
     let most = SHORT + room - p.height(st, weeks);
@@ -142,31 +150,32 @@ pub fn draw_player(ui: &mut Ui) {
     }
 }
 /// One app that is at work, and how many of them there is room for.
-const WORK: f32 = 60.0;
-const WORKS: usize = 6;
-pub fn work_size(st: &State) -> (f32, f32) {
-    (W, PAD * 2.0 + st.works().len().clamp(1, WORKS) as f32 * WORK)
+const WORK: f32 = 46.0;
+const WORKS: usize = 4;
+fn work_height(n: usize) -> f32 {
+    n as f32 * WORK + 8.0
 }
-/// How far all of them are. A click opens the window that is at it, where one can stop it.
-pub fn draw_work(ui: &mut Ui) {
+/// How far the apps are with downloads, copies and the like. A click opens the window that is at it, where one can stop it.
+fn work(ui: &mut Ui, r: Rect, n: usize) {
     let (st, c) = (ui.st, ui.c);
-    let mut all = ui.p.area().inset(PAD, PAD);
-    for (window, app, p) in st.works().into_iter().take(WORKS) {
+    ui.card(r);
+    let mut all = r.inset(4.0, 4.0);
+    for (window, app, p) in st.works().into_iter().take(n) {
         let row = all.cut_top(WORK);
         let (name, how, col) = (st.app_name(app), super::bar::far(p), super::bar::pace_color(c, p.pace));
-        ui.spot(row, &name, 14.0, Act::Window(window)).detail = how.clone();
-        let mut a = row.inset(10.0, 10.0);
-        ui.picture(&IconRef::App(app.into()), a.cut_left(32.0).center(32.0, 32.0));
-        a.cut_left(14.0);
-        let bar = a.cut_bottom(11.0);
-        let bar = rect(bar.x, bar.y + 2.0, bar.w, 5.0);
-        ui.p.fill(bar, 2.5, c.track);
-        ui.p.fill(ui.fixed(rect(bar.x, bar.y, (bar.w * p.percent as f32 / 100.0).max(5.0), bar.h), bar), 2.5, col);
-        let w = ui.p.measure(&how, 13.0, 600) + 4.0;
+        ui.spot(row, &name, 12.0, Act::Window(window)).detail = how.clone();
+        let mut a = row.inset(8.0, 7.0);
+        ui.picture(&IconRef::App(app.into()), a.cut_left(26.0).center(26.0, 26.0));
+        a.cut_left(12.0);
+        let bar = a.cut_bottom(8.0);
+        let bar = rect(bar.x, bar.y + 2.0, bar.w, 4.0);
+        ui.p.fill(bar, 2.0, c.track);
+        ui.p.fill(ui.fixed(rect(bar.x, bar.y, (bar.w * p.percent as f32 / 100.0).max(4.0), bar.h), bar), 2.0, col);
+        let w = ui.p.measure(&how, 12.5, 600) + 4.0;
         let going = p.pace == smooth_platform::tray::Pace::Going;
-        ui.right(&how, a.cut_right(w), 13.0, 600, if going { c.dim } else { col });
+        ui.right(&how, a.cut_right(w), 12.5, 600, if going { c.dim } else { col });
         a.cut_right(8.0);
-        ui.text(&name, a, 13.5, 600, c.text);
+        ui.text(&name, a, 13.0, 600, c.text);
     }
 }
 fn no_words(ui: &mut Ui, list: Rect) {
@@ -205,6 +214,10 @@ pub fn draw(ui: &mut Ui) {
 
     if parts.media {
         media(ui, a.cut_top(player_height(st)));
+        a.cut_top(10.0);
+    }
+    if parts.work > 0 {
+        work(ui, a.cut_top(work_height(parts.work)), parts.work);
         a.cut_top(10.0);
     }
     if parts.timer {
@@ -903,22 +916,22 @@ mod tests {
     #[test]
     fn all_work_is_listed_and_leads_to_its_window() {
         use smooth_platform::tray::{Pace, Progress};
+        let easel = Easel::new();
         let mut st = state();
         let ago = std::time::Instant::now() - std::time::Duration::from_secs(9);
         st.owner = (1..9).map(|w| (w, format!("App {w}"))).collect();
-        let none = work_size(&st).1;
-        let mut heights = vec![];
-        for n in [1, 2, 8] {
-            let pace = |w| if w == 2 { Pace::Failed } else { Pace::Going };
-            st.goes_on((1..=n).map(|w| (w, Progress { percent: 40, pace: pace(w) })).collect(), ago);
-            let size = work_size(&st);
-            heights.push(size.1);
-            let ctx = Ctx { apps: 0, monitor: 0, w: 1920.0, h: 1080.0 };
-            let spots = Easel::new().draw(&st, ctx, size, draw_work).spots;
-            let led = spots.iter().filter(|s| matches!(s.act, Act::Window(_)) && s.r.bottom() <= size.1).count();
-            assert_eq!(led, (n as usize).min(WORKS));
+        for (h, most) in [(1080.0, WORKS), (768.0, 1)] {
+            let ctx = screen(h);
+            for n in [0, 1, 2, 8] {
+                let pace = |w| if w == 2 { Pace::Failed } else { Pace::Going };
+                st.goes_on((1..=n).map(|w| (w, Progress { percent: 40, pace: pace(w) })).collect(), ago);
+                let tall = size(&st, ctx);
+                let spots = easel.draw(&st, ctx, tall, draw).spots;
+                let led = spots.iter().filter(|s| matches!(s.act, Act::Window(_))).count();
+                assert!(led <= n as usize && led >= most.min(n as usize), "{led} of {n} at {h}");
+                assert!(spots.iter().all(|s| s.r.bottom() <= tall.1), "all of Home is there, {n} at {h}");
+            }
         }
-        assert_eq!(heights, [none, none + WORK, none + WORK * 5.0]);
     }
     #[test]
     fn a_new_event_can_be_typed_on_a_low_screen() {
