@@ -343,6 +343,21 @@ fn detail(st: &State, i: Island, monitor: isize) -> String {
     }
 }
 
+/// How far an app is, in words.
+fn far(p: smooth_platform::tray::Progress) -> String {
+    match p.pace {
+        Pace::Going => smooth_core::i18n::percent(p.percent),
+        Pace::Paused => tr("Paused").into(),
+        Pace::Failed => "Failed".into(),
+    }
+}
+fn pace_color(c: Palette, p: Pace) -> Color {
+    match p {
+        Pace::Going => c.accent,
+        Pace::Paused => c.warn,
+        Pace::Failed => c.bad,
+    }
+}
 /// Islands that are one big button: what they are called and what they open.
 fn whole(st: &State, i: Island, monitor: isize) -> Option<(String, Act)> {
     let w = |s: &'static str| Some((tr(s).to_string(), Act::Toggle(What::Widget(i))));
@@ -354,6 +369,7 @@ fn whole(st: &State, i: Island, monitor: isize) -> Option<(String, Act)> {
                 [a, ..] if a.by != Maker::T3 => (a.by.name().into(), Act::Agent(a.id.clone())),
                 _ => ("T3 Code".into(), st.t3().map_or(Act::Toggle(What::Home), |a| Act::App(a.id.clone()))),
             },
+            Pill::Work => st.work().map(|(w, app, p)| (pair(&st.app_name(app), far(p)), Act::Window(w)))?,
             Pill::Hint => (st.hint.as_ref().map(|h| format!("{} {}", h.what, h.how).trim().into())?, Act::Toggle(What::Home)),
             Pill::Shot => (tr("Screenshot").into(), Act::Open(What::Shot)),
             Pill::Code => (pair(tr("Copy"), &st.code.as_ref()?.digits), Act::CopyCode),
@@ -1566,11 +1582,7 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
             if let Some(p) = progress {
                 // The dot grows along a line below it, or next to it from the bottom up. It comes first, since each goes
                 // beneath the ones before.
-                let col = match p.pace {
-                    Pace::Going => c.accent,
-                    Pace::Paused => c.warn,
-                    Pace::Failed => c.bad,
-                };
+                let col = pace_color(c, p.pace);
                 let mut line = |key: String, w, col| {
                     let from = if edge.upright() { icon.bottom() - w } else { icon.x };
                     ui.out.sprites.push(Sprite { key, r: mark(st, r, edge, from, w), draw: Drawn::Dot(col), badge: None, magnify: false })
@@ -1844,6 +1856,27 @@ fn tells(f: &mut Flow, st: &State, ctx: Ctx, what: Pill, wide: f32) {
             });
             f.gap(18.0);
         }
+        Pill::Work => {
+            let Some((_, app, p)) = st.work() else { return };
+            let col = pace_color(c, p.pace);
+            f.add(0.0, |ui, _| {
+                // Along the straight part of the edge, as with music.
+                let a = ui.p.area();
+                let line = rect(a.h / 2.0, a.h - 4.5, a.w - a.h, 2.0);
+                ui.p.fill(line, 1.0, c.track);
+                ui.p.fill(ui.fixed(rect(line.x, line.y, (line.w * p.percent as f32 / 100.0).max(2.0), line.h), line), 1.0, col);
+            });
+            f.gap(11.0);
+            f.add(26.0, |ui, r| ui.picture(&IconRef::App(app.into()), r.center(26.0, 26.0)));
+            f.gap(10.0);
+            let name = st.app_name(app);
+            let w = f.sh.measure(&name, 13.0, 600, None).0.ceil() + 2.0;
+            f.add(w.min(180.0), |ui, r| ui.text(&name, r, 13.0, 600, c.text));
+            f.gap(8.0);
+            let like = if p.pace == Pace::Going { smooth_core::i18n::percent(88) } else { far(p) };
+            f.sized(&far(p), &like, 13.0, 400, if p.pace == Pace::Going { c.dim } else { col });
+            f.gap(18.0);
+        }
         Pill::Media => {
             let Some(t) = &st.track else { return };
             if st.cfg.pill.progress && t.duration > 0.0 {
@@ -2096,6 +2129,14 @@ fn brief(f: &mut Flow, st: &State, what: Pill) {
             });
             f.gap(3.0);
             f.text(&list.len().to_string(), 13.0, 600, if waits { c.warn } else { c.text });
+            f.gap(8.0);
+        }
+        Pill::Work => {
+            let Some((_, app, p)) = st.work() else { return };
+            f.gap(10.0);
+            f.add(26.0, |ui, r| ui.picture(&IconRef::App(app.into()), r.center(26.0, 26.0)));
+            f.gap(3.0);
+            f.sized(&smooth_core::i18n::percent(p.percent), "88%", 12.0, 600, if p.pace == Pace::Going { c.text } else { pace_color(c, p.pace) });
             f.gap(8.0);
         }
         Pill::Media => {
@@ -2494,6 +2535,28 @@ mod tests {
         }
     }
 
+    #[test]
+    fn the_pill_shows_how_far_an_app_is() {
+        use super::*;
+        use smooth_platform::tray::Progress;
+        let sh = smooth_compose::Gfx::fonts().unwrap();
+        let ctx = Ctx { apps: 0, monitor: 0, w: 1920.0, h: 1080.0 };
+        let mut st = State::new(Default::default(), plain());
+        st.owner.insert(7, "Browser".into());
+        let ago = |s| std::time::Instant::now() - std::time::Duration::from_secs(s);
+        let at = |st: &mut State, percent, pace| {
+            st.goes_on([(7, Progress { percent, pace })].into(), ago(9));
+            (whole(st, Island::Pill, 0), size(st, &sh, ctx, Island::Pill).0)
+        };
+        let (begins, going) = (at(&mut st, 4, Pace::Going), at(&mut st, 45, Pace::Going));
+        assert!(matches!(&going.0, Some((name, Act::Window(7))) if name.contains("Browser") && name.contains("45%")));
+        assert_eq!(begins.1, going.1, "it does not move with every number");
+        assert!(matches!(at(&mut st, 45, Pace::Paused).0, Some((name, _)) if name.contains("Paused")));
+        for edge in [Edge::Left, Edge::Right] {
+            st.cfg.bar.edge = edge;
+            assert_eq!(size(&st, &sh, ctx, Island::Pill).0, PILL_H);
+        }
+    }
     #[test]
     fn the_island_says_only_what_it_shows() {
         use super::*;

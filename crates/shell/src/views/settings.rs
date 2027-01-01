@@ -489,6 +489,7 @@ fn keys_of(p: Page) -> &'static [&'static str] {
             "pill.changes_seconds",
             "pill.low_battery",
             "pill.usb",
+            "pill.work",
             "bar.stats_together",
             "bar.main_only",
             "bar.wallpaper_engine",
@@ -1040,6 +1041,7 @@ fn pill(l: &mut List) {
     l.toggle(tr("Small changes"), "Caps Lock, Num Lock, another sound output and Bluetooth headphones show for a moment", cfg.pill.changes, |c| c.pill.changes ^= true);
     l.select("Low battery of Bluetooth devices", "The pill tells once when headphones, a mouse or others have no more left", &low_battery_name(cfg.pill.low_battery), 56.0, Menu::LowBattery);
     l.toggle("USB drives", "The pill tells when one is plugged in or taken out", cfg.pill.usb, |c| c.pill.usb ^= true);
+    l.toggle("Progress of apps", "How far a download, a copy or an installation is, if the app says so and nothing else is going on", cfg.pill.work, |c| c.pill.work ^= true);
     if cfg.pill.changes || cfg.pill.low_battery > 0 || cfg.pill.usb {
         l.select("Small changes stay for", "One after the other when there are several", &format!("{} s", cfg.pill.changes_seconds), 56.0, Menu::HintLasts);
     }

@@ -1069,6 +1069,8 @@ pub struct PillCfg {
     pub low_battery: u8,
     /// Tell when a USB drive is plugged in or taken out.
     pub usb: bool,
+    /// How far an app is with a download, a copy and the like, while there is nothing else to show.
+    pub work: bool,
     pub music: bool,
     /// Players whose music it leaves out, by the names Windows has for them.
     pub quiet: Vec<String>,
@@ -1500,7 +1502,7 @@ impl Default for Status {
 }
 impl Default for PillCfg {
     fn default() -> Self {
-        Self { at_rest: AtRest::Greeting, words: String::new(), brightness: true, changes: false, changes_seconds: 2, low_battery: 0, usb: false, music: true, quiet: vec![], keys: true, progress: false, player: false, lyrics: false }
+        Self { at_rest: AtRest::Greeting, words: String::new(), brightness: true, changes: false, changes_seconds: 2, low_battery: 0, usb: false, work: true, music: true, quiet: vec![], keys: true, progress: false, player: false, lyrics: false }
     }
 }
 impl Default for Home {

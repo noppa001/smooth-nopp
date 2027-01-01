@@ -1090,6 +1090,7 @@ impl App {
             st.code.as_ref().map(|c| c.until),
             st.shot.map(|s| s.until),
             st.gives_way(),
+            st.work_turns(),
         ];
         if let Some(t) = ends.into_iter().flatten().filter(|t| *t > now).min() {
             self.cancel(Tick::Pill);
@@ -3021,7 +3022,7 @@ impl App {
         let f = s.surface(slot).filter(|f| f.what == What::Island(Island::Pill))?;
         let what = self.st.pill(s.m.id);
         if s.edge.upright() {
-            return matches!(what, Pill::Media | Pill::Timer | Pill::Next(..) | Pill::Agents).then(|| (s.m.id, bar::pill_width(&self.st, &self.gfx.shared, s.ctx)));
+            return matches!(what, Pill::Media | Pill::Timer | Pill::Next(..) | Pill::Agents | Pill::Work).then(|| (s.m.id, bar::pill_width(&self.st, &self.gfx.shared, s.ctx)));
         }
         (self.st.cfg.pill.keys && what == Pill::Media).then_some((s.m.id, f.rect.w))
     }
@@ -3249,6 +3250,7 @@ impl App {
             self.st.tray.clear();
             self.st.badges.clear();
             self.st.progress.clear();
+            self.st.at_work.clear();
         }
         self.reserve();
     }
@@ -3435,7 +3437,8 @@ impl App {
             self.to.loader.load(t.id.clone(), t.windows.first().copied());
         }
         if tasks != st.tasks || list != st.wins {
-            self.dirty |= topic::APPS;
+            // Work ends with its window.
+            self.dirty |= topic::APPS | if st.progress.is_empty() { 0 } else { topic::PILL };
         }
         if left_out != st.left_out {
             // The settings list them.
@@ -4499,8 +4502,8 @@ impl App {
                 self.dirty |= topic::APPS;
             }
             tray::Event::Progress(all) => {
-                self.st.progress = all;
-                self.dirty |= topic::APPS;
+                self.st.goes_on(all, Instant::now());
+                self.dirty |= topic::APPS | if self.st.cfg.pill.work { topic::PILL } else { 0 };
             }
             tray::Event::Balloon { hwnd, title, body, icon } => {
                 // Its icon may be one from before we started, which nobody told us about.

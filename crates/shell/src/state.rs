@@ -783,6 +783,8 @@ impl Hints {
     }
 }
 
+/// Work that is done sooner is not worth a word.
+const WORK: Duration = Duration::from_secs(2);
 /// How long paused music stays in the pill, where one can go on with it.
 const SILENCE: Duration = Duration::from_secs(300);
 
@@ -802,6 +804,8 @@ pub enum Pill {
     Code,
     Timer,
     Media,
+    /// How far an app is with something.
+    Work,
     /// When it starts, and its title.
     Next(i64, String),
     Idle,
@@ -868,6 +872,8 @@ pub struct State {
     pub badges: HashMap<isize, Rc<Bitmap>>,
     /// How far programs are with something, by window.
     pub progress: HashMap<isize, os::tray::Progress>,
+    /// Since when each of them is at it, and when it last got any further.
+    pub at_work: HashMap<isize, (Instant, Instant)>,
     /// The numbers of apps from the Store.
     pub numbers: os::badges::Numbers,
     pub tasks: Vec<Task>,
@@ -1146,6 +1152,7 @@ impl State {
             opened: vec![],
             badges: Default::default(),
             progress: Default::default(),
+            at_work: Default::default(),
             numbers: Default::default(),
             agents: None,
             t3_chat: T3ChatState::default(),
@@ -1742,6 +1749,8 @@ impl State {
             Pill::Next(start, title.into())
         } else if !self.busy_agents().is_empty() {
             Pill::Agents
+        } else if self.work().is_some() {
+            Pill::Work
         } else if self.music().is_some() && self.gives_way().is_none_or(|t| t > Instant::now()) {
             Pill::Media
         } else {
@@ -1775,6 +1784,7 @@ impl State {
             Pill::Agents => self.busy_agents().first().map(|a| format!("{}{}", a.id, a.phase.waits())),
             Pill::Next(start, title) => Some(format!("{start}{title}")),
             Pill::Media => Some("music".into()),
+            Pill::Work => self.work().map(|w| format!("work{}", w.0)),
             _ => None,
         }
     }
@@ -1829,6 +1839,30 @@ impl State {
     /// How far an app is with something; of several windows the one that will take longest.
     pub fn progress(&self, t: &Task) -> Option<os::tray::Progress> {
         t.windows.iter().filter_map(|w| self.progress.get(w)).filter(|_| self.cfg.bar.badges).min_by_key(|p| p.percent).copied()
+    }
+    /// What the apps say about how far they are, all of them at once.
+    pub fn goes_on(&mut self, all: HashMap<isize, os::tray::Progress>, now: Instant) {
+        let when = |w: &isize, p| match self.at_work.get(w) {
+            Some((since, last)) => (*since, if self.progress.get(w) == Some(p) { *last } else { now }),
+            None => (now, now),
+        };
+        self.at_work = all.iter().map(|(w, p)| (*w, when(w, p))).collect();
+        self.progress = all;
+    }
+    /// The work the pill can tell of: its window, its app and how far it is. Of several the one that began first, so that they
+    /// do not take turns. Some apps never say that they are done.
+    pub fn work(&self) -> Option<(isize, &str, os::tray::Progress)> {
+        let now = Instant::now();
+        let seen = |w: &isize| self.at_work.get(w).filter(|(since, last)| *since + WORK <= now && now < *last + SILENCE);
+        let left = |p: &os::tray::Progress| p.percent < 100 || p.pace != os::tray::Pace::Going;
+        let all = self.progress.iter().filter(|(_, p)| self.cfg.pill.work && left(p));
+        let (_, w, app, p) = all.filter_map(|(w, p)| Some((seen(w)?.0, *w, self.owner.get(w)?.as_str(), *p))).min_by_key(|a| (a.0, a.1))?;
+        Some((w, app, p))
+    }
+    /// When one of them comes or goes next.
+    pub fn work_turns(&self) -> Option<Instant> {
+        let now = Instant::now();
+        self.at_work.values().filter(|_| self.cfg.pill.work).flat_map(|(since, last)| [*since + WORK, *last + SILENCE]).filter(|t| *t > now).min()
     }
     /// Does a program want the user?
     pub fn alert(&self, t: &Task) -> bool {
@@ -2363,6 +2397,33 @@ pub mod tests {
             st.progress(&Task { id: "a".into(), windows: windows.to_vec(), pinned: false }).map(|p| p.percent)
         };
         assert_eq!((of(&[1, 2, 3], true), of(&[1, 2], true), of(&[1], true), of(&[2], false)), (Some(12), Some(98), None, None));
+    }
+    #[test]
+    fn the_pill_tells_of_work_that_takes_a_while() {
+        use os::tray::{Pace, Progress};
+        let mut st = with(vec![]);
+        let at = |percent, pace| Progress { percent, pace };
+        let ago = |s| Instant::now() - Duration::from_secs(s);
+        st.owner = [(1, "copy".to_string()), (2, "browser".to_string())].into();
+        st.goes_on([(1, at(10, Pace::Going))].into(), Instant::now());
+        assert!(st.pill_rest() == Pill::Idle && st.work_turns().is_some(), "it may be over in a moment");
+        st.goes_on(Default::default(), ago(20));
+        st.goes_on([(1, at(10, Pace::Going))].into(), ago(20));
+        st.goes_on([(1, at(11, Pace::Going)), (2, at(5, Pace::Going)), (3, at(1, Pace::Going))].into(), ago(10));
+        assert_eq!(st.work().map(|w| (w.0, w.1, w.2.percent)), Some((1, "copy", 11)), "the first one");
+        assert!(st.pill_rest() == Pill::Work);
+        st.track = Some(track("player", true));
+        assert!(st.pill_rest() == Pill::Media);
+        st.track = None;
+        st.goes_on([(1, at(100, Pace::Going)), (3, at(1, Pace::Going))].into(), ago(9));
+        assert!(st.work().is_none(), "one is done, and nobody knows whose the other is");
+        st.goes_on([(1, at(100, Pace::Failed))].into(), ago(9));
+        assert!(st.work().is_some());
+        st.at_work.insert(1, (ago(900), ago(600)));
+        assert!(st.work().is_none(), "it has stood still for long");
+        st.at_work.insert(1, (ago(900), ago(5)));
+        st.cfg.pill.work = false;
+        assert!(st.work().is_none() && st.work_turns().is_none());
     }
     #[test]
     fn a_pinned_profile_is_known_without_a_window() {
