@@ -137,9 +137,7 @@ impl App {
         }
         let name = std::path::Path::new(&d.path).file_name().unwrap_or_default().to_string_lossy().into_owned();
         self.say(&name, &format!("{} · {}", tr("Downloaded"), crate::ui::bytes(d.bytes)));
-        if let Some(t) = &mut self.st.toast {
-            t.to = To::File(d.path);
-        }
+        self.st.told_more(Duration::ZERO, |t| t.to = To::File(d.path));
     }
     pub fn keep(&mut self, k: StashKind) {
         self.keep_as(k, None);

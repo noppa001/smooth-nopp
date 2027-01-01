@@ -3,6 +3,11 @@
 Only what is different from the original. For everything else see the
 [changes of Smooth](https://github.com/fursonek/smooth/blob/main/CHANGELOG.md).
 
+## Unreleased
+
+- Settings → About leads to what is new in the version you have.
+- Fixed: a click on a message at the top of the screen did nothing for updates, downloads, AI agents and apps that want attention.
+
 ## 0.7.1-nopp.4
 
 - Everything of Smooth Light 0.7.1-light.1: Alt+Tab as 3D cards or without its background, Discord on the bar, and a music pill that can stay when

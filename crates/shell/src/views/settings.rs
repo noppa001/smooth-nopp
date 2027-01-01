@@ -1627,6 +1627,10 @@ fn about(l: &mut List) {
         (Stage::Rest, None) if u.looked.is_some() => l.button(&title, &format!("{} · {}", tr("This is the newest version"), last()), tr("Look again"), Act::LookForUpdate),
         (Stage::Rest, None) => l.button(&title, "", tr("Look for a new one"), Act::LookForUpdate),
     }
+    // With a newer one there, the line above leads to what is new in that.
+    if u.newer().is_none() && !u.busy() {
+        l.button("What is new", "In the version you have", tr("See what is new"), Act::Open(What::Update));
+    }
     l.toggle(tr("Look for new versions"), tr("Asks GitHub a few times a day; nothing is installed by itself"), cfg.general.updates, |c| c.general.updates ^= true);
     l.note(tr("Free software under the GPL 3.0 licence. An independent project, not connected with Microsoft."));
     l.button(tr("Quit"), tr("The Windows taskbar comes back at once"), tr("Quit"), Act::Quit);

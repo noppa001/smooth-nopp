@@ -1876,6 +1876,27 @@ impl State {
     pub fn note(&self, id: u32) -> Option<&os::notify::Note> {
         self.toast.iter().map(|t| &t.note).chain(&self.notes).chain(self.notif_islands.iter().map(|i| &i.toast.note)).find(|n| n.id == id)
     }
+    /// Say more about what was just told: where a click leads, or whose it is. It may be in the pill, or at the top of the screen,
+    /// or still wait for its glass there. `lasts`: it stays for so long at least.
+    pub fn told_more(&mut self, lasts: Duration, change: impl FnOnce(&mut Toast)) {
+        let until = Instant::now() + lasts;
+        if !self.cfg.alerts.island {
+            if let Some(t) = &mut self.toast {
+                change(t);
+                t.until = t.until.max(until);
+            }
+        } else if let Some((t, hold)) = self.notif_waiting.last_mut() {
+            change(t);
+            *hold = lasts.max(*hold);
+        } else if let Some(i) = self.notif_islands.first_mut() {
+            change(&mut i.toast);
+            i.hold = lasts.max(i.hold);
+            // Without movement it is there at once, and the time runs already.
+            if i.phase == smooth_core::island::Phase::Expanded {
+                i.until = i.until.max(until);
+            }
+        }
+    }
     pub fn unread(&self) -> usize {
         self.notes.len()
     }
@@ -2103,6 +2124,32 @@ pub mod tests {
             source: Some(0),
             sources: 1,
         }
+    }
+    #[test]
+    fn a_click_leads_to_the_same_from_the_top_of_the_screen() {
+        use smooth_core::island::Phase;
+        let look = os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None };
+        let note = |title: &str| os::notify::Note { id: 0, app: "Smooth".into(), aumid: String::new(), title: title.into(), body: String::new(), at: 0, face: None, click: None, source: None, tray: None, asks: false };
+        let (short, long) = (Duration::from_secs(4), Duration::from_secs(20));
+        let toast = |title: &str| Toast { note: note(title), until: Instant::now() + short, to: To::Sender };
+        let mut st = State::new(Default::default(), look);
+        st.cfg.alerts.island = false;
+        st.toast = Some(toast("new"));
+        st.told_more(long, |t| t.to = To::Update);
+        assert!(st.toast.as_ref().is_some_and(|t| t.to == To::Update && t.until > Instant::now() + short * 2));
+        // What is in the pill from before has nothing to do with it.
+        st.cfg.alerts.island = true;
+        st.toast = Some(toast("old"));
+        let island = |title: &str, phase| NotifIsland { toast: toast(title), phase, until: Instant::now() + short, hold: short, monitor: None, seq: 1 };
+        st.notif_islands = vec![island("new", Phase::DropIn), island("old", Phase::Expanded)];
+        st.told_more(long, |t| t.to = To::Update);
+        let to = |st: &State| st.notif_islands.iter().map(|i| (i.toast.to == To::Update, i.hold)).collect::<Vec<_>>();
+        assert_eq!(to(&st), [(true, long), (false, short)]);
+        assert!(st.toast.as_ref().unwrap().to == To::Sender);
+        // It is not even there yet.
+        st.notif_waiting = vec![(toast("waits"), short)];
+        st.told_more(long, |t| t.to = To::Flash);
+        assert!(st.notif_waiting[0].0.to == To::Flash && st.notif_waiting[0].1 == long && to(&st)[0].0);
     }
     #[test]
     fn small_news_wait_for_each_other() {

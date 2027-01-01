@@ -4154,9 +4154,12 @@ impl App {
             let app = self.st.app_name(id);
             let body = tr("Wants your attention").into();
             self.toast(notify::Note { id: 0, app: app.clone(), aumid: id.into(), title: app, body, at: util::now(), face: None, click: None, source: None, tray: None, asks: false });
-            if let Some(t) = self.st.toast.as_mut().filter(|t| t.note.aumid == id) {
-                t.to = To::Flash;
-            }
+            self.st.told_more(Duration::ZERO, |t| {
+                // It may have been kept back.
+                if t.note.aumid == id {
+                    t.to = To::Flash;
+                }
+            });
         }
     }
     /// An icon in the notification area went blank. Some messengers let it blink when somebody writes.
@@ -4548,9 +4551,7 @@ impl App {
         }
         let body = [views::bar::doing(a.phase), a.project.as_str()].into_iter().filter(|t| !t.is_empty()).collect::<Vec<_>>().join(" · ");
         self.say(&a.title, &body);
-        if let Some(t) = &mut self.st.toast {
-            (t.note.app, t.note.aumid, t.to) = (by.name().into(), app, To::Thread(a.id));
-        }
+        self.st.told_more(Duration::ZERO, |t| (t.note.app, t.note.aumid, t.to) = (by.name().into(), app, To::Thread(a.id)));
     }
     // New versions.
 
@@ -4591,10 +4592,8 @@ impl App {
     /// A word about a version; a click on it shows more.
     fn say_update(&mut self, title: &str, body: &str) {
         self.say(title, body);
-        if let Some(t) = &mut self.st.toast {
-            t.to = To::Update;
-            t.until += Duration::from_secs(6);
-        }
+        let lasts = Duration::from_secs(self.st.cfg.alerts.seconds as u64 + 6);
+        self.st.told_more(lasts, |t| t.to = To::Update);
     }
     pub fn look_for_update(&mut self) {
         if !self.st.update.busy() {
@@ -4666,9 +4665,7 @@ impl App {
     /// Say something that somebody who has just left the desk should still find.
     fn say_long(&mut self, title: &str, body: &str, to: To) {
         self.say(title, body);
-        if let Some(t) = &mut self.st.toast {
-            (t.to, t.until) = (to, t.until.max(Instant::now() + Duration::from_secs(20)));
-        }
+        self.st.told_more(Duration::from_secs(20), |t| t.to = to);
     }
     fn timer_done(&mut self) {
         let Some(t) = self.st.timer.take() else { return };
