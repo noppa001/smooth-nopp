@@ -3,6 +3,7 @@
 use crate::gfx::{Gfx, Layer};
 use crate::glass::{fade, go, put, single, span, ui_color};
 use crate::painter::TextStyle;
+use crate::springs::{run, swing};
 use smooth_motion::Spring;
 use smooth_shapes::color::Color;
 use smooth_shapes::{rect, Rect};
@@ -33,7 +34,7 @@ pub fn settle(v: &impl Interface, x: f32, y: f32, time: Duration) -> Result<()> 
         let a = c.CreateScalarKeyFrameAnimation()?;
         a.InsertKeyFrameWithEasingFunction(1.0, to, &c.CreateCubicBezierEasingFunction(v2(0.25, 0.1), v2(0.2, 1.0))?)?;
         a.SetDuration(span(time))?;
-        v.StartAnimation(name, &a)?;
+        run(&v.cast()?, name, &a)?;
     }
     Ok(())
 }
@@ -62,7 +63,7 @@ pub fn push(v: &impl Interface, y: f32, speed: f32, s: Spring) -> Result<()> {
     a.SetPeriod(span(s.period()))?;
     a.SetInitialVelocity(speed)?;
     a.SetFinalValue(&single(y)?)?;
-    v.StartAnimation(h!("Offset.Y"), &a)
+    swing(&v, h!("Offset.Y"), &a, s, y, Duration::ZERO)
 }
 
 /// A rounded outline or highlight that glides from place to place.
@@ -169,6 +170,12 @@ impl Frame {
             }
         }
         Ok(())
+    }
+    /// Put it where it was sent, for the reason `Glass::settle` gives.
+    pub fn settle(&self) -> Result<()> {
+        let (Some(r), i) = (self.at(), self.line / 2.0) else { return Ok(()) };
+        let (o, parts) = self.parts(r.inset(i, i))?;
+        parts.into_iter().try_for_each(|(n, v)| put(&o, n, v))
     }
     fn shape_to(&self, a: Rect, on: Spring) -> Result<()> {
         let (o, parts) = self.parts(a)?;

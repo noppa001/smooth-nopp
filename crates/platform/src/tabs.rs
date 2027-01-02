@@ -12,10 +12,14 @@ const MOST: usize = 3000;
 /// their tabs until they are back. `or` comes forward if no tab names the song. Takes a moment, so call it on its own thread.
 pub fn go(windows: &[isize], small: &[isize], or: isize, song: &str) {
     if let Some(w) = show(windows, song) {
-        return crate::wins::activate(w);
+        crate::wins::activate(w);
+        return;
     }
     // It is in none of those that can be seen.
-    let Some(w) = small.iter().find(|w| **w == or).or(small.first()) else { return crate::wins::activate(or) };
+    let Some(w) = small.iter().find(|w| **w == or).or(small.first()) else {
+        crate::wins::activate(or);
+        return;
+    };
     crate::wins::activate(*w);
     for _ in 0..10 {
         std::thread::sleep(std::time::Duration::from_millis(80));

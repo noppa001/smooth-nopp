@@ -4,7 +4,7 @@ use crate::state::{Act, Field, State, What};
 use crate::ui::{draw_sprite, sunk, Ctx, Drawn, Out, Role, Spot, Sprite, Ui, SPIN_R, SPIN_W};
 use crate::views::{self, topic, Still};
 use smooth_compose::deck::{Card, Deck, Pose};
-use smooth_compose::glass::{fade, go, scale, zoom, Slide};
+use smooth_compose::glass::{fade, go, put, scale, zoom, Slide};
 use smooth_compose::parts::{glide, push, settle, soft_edges, Caret, Frame, Lens, Marquee, Spinner, Verse, Wave};
 use smooth_compose::play;
 use smooth_compose::reading::reads_rtl;
@@ -1051,7 +1051,7 @@ impl Page {
                     if let Some(m) = self.marquee.take() {
                         self.part_out(cx, m.2.visual.cast()?, soft)?;
                     }
-                    let m = Marquee::new(cx.gfx, r, k, &t, s, cx.st.rtl && reads_rtl(&t))?;
+                    let m = Marquee::new(cx.gfx, r, k, &t, s, reads_rtl(&t))?;
                     if soft {
                         fade(&m.visual, Some(0.0), 1.0, cx.motion.content_in(), Duration::ZERO)?;
                     }
@@ -1142,7 +1142,7 @@ impl Page {
                     d.go(r, q, cx.motion.follow(), cx.motion.content_in())?;
                 }
                 _ => {
-                    let changed = live.sprite.draw != s.draw || live.sprite.r.w != s.r.w;
+                    let changed = live.sprite.draw != s.draw || live.sprite.r.w != s.r.w || live.sprite.r.h != s.r.h;
                     if live.pic.is_none() {
                         let (holder, l) = (cx.gfx.compositor.CreateContainerVisual()?, cx.gfx.layer()?);
                         holder.Children()?.InsertAtTop(&l.visual)?;
@@ -1166,11 +1166,14 @@ impl Page {
                         l.visual.SetSize(Vector2 { X: r.w, Y: r.h })?;
                         holder.SetSize(Vector2 { X: r.w, Y: r.h })?;
                     }
-                    if fresh {
-                        // It stands on the edge of the screen; the mark turns around its middle.
+                    if fresh || changed && !cover {
+                        // It stands on the edge of the screen; the mark turns around its middle. One can take the place of the other.
                         let ground = if s.draw.turns() || cover || matches!(s.draw, Drawn::Plate(..)) { (0.5, 0.5) } else { edge.anchor() };
                         let (x, y) = if cover { cx.st.lifted_grip } else { (0.0, 0.0) };
                         l.visual.SetCenterPoint(Vector3 { X: r.w * ground.0 + x * k, Y: r.h * ground.1 + y * k, Z: 0.0 })?;
+                        // A picture that came while Start is open does not lie on its side.
+                        let angle = if s.draw.turns() && self.turned { 90.0 } else { 0.0 };
+                        put(&l.visual, h!("RotationAngleInDegrees"), angle)?;
                     }
                     // It was as large under the pointer already, and stays so until it is let go.
                     if cover && !cx.motion.reduced {
@@ -1197,7 +1200,9 @@ impl Page {
                     }
                     if fresh && !first && !cover {
                         fade(holder, Some(0.0), 1.0, cx.motion.content_in(), Duration::ZERO)?;
-                        scale(&l.visual, Some(0.35), 1.0, cx.motion.bounce(), Duration::ZERO)?;
+                        if !matches!(s.draw, Drawn::Label(..)) {
+                            scale(&l.visual, Some(0.35), 1.0, cx.motion.bounce(), Duration::ZERO)?;
+                        }
                     }
                 }
             }
@@ -1212,9 +1217,12 @@ impl Page {
                 self.drop_part(holder);
                 continue;
             }
+            let is_label = matches!(l.sprite.draw, Drawn::Label(..));
             let (host, v): (_, Visual) = match (&l.pic, &l.dot) {
                 (Some((holder, l)), _) => {
-                    zoom(&l.visual, None, 0.4, out)?;
+                    if !is_label {
+                        zoom(&l.visual, None, 0.4, out)?;
+                    }
                     (&self.pics, holder.cast()?)
                 }
                 (_, Some(d)) => (&self.dots, d.visual.cast()?),
@@ -1298,6 +1306,22 @@ impl Page {
                 PressStyle::Windows => scale(&v, Some(0.92), 1.0, cx.motion.panel(), Duration::ZERO),
             },
         }
+    }
+    /// Put the pictures and dots where they belong, for the reason `Glass::settle` gives. `k`: the scale of the screen.
+    pub fn settle(&self, k: f32) -> Result<()> {
+        for (key, l) in &self.sprites {
+            if let Some(d) = &l.dot {
+                d.settle()?;
+            }
+            let Some((holder, p)) = &l.pic else { continue };
+            if self.held.as_ref() != Some(key) {
+                let r = px(l.sprite.r, k);
+                glide(holder, r.x, r.y, None)?;
+            }
+            glide(&p.visual, 0.0, 0.0, None)?;
+            scale(&p.visual, None, 1.0, None, Duration::ZERO)?;
+        }
+        Ok(())
     }
     /// The mark lies on its side while Start is open.
     pub fn turn(&mut self, cx: &Cx, on: bool) -> Result<()> {
@@ -2029,6 +2053,53 @@ mod tests {
         assert_eq!(hit_in(&spots, 10.0, 10.0), Some(0));
         assert_eq!(hit_in(&spots, 10.0, 60.0), None);
     }
+    #[test]
+    fn what_got_stuck_on_its_way_is_put_in_place() {
+        use crate::ui::tests::{screen, state, Easel};
+        use windows::Win32::UI::WindowsAndMessaging::*;
+        let easel = Easel::new();
+        let (st, lens, k) = (state(), Lens::new(&easel.gfx).unwrap(), 1.5);
+        let cx = Cx { gfx: &easel.gfx, st: &st, motion: Motion::default(), ctx: screen(1080.0), scale: k, lens: &lens, win: 0 };
+        let style = smooth_compose::GlassOptions {
+            backdrop: smooth_compose::Backdrop::Solid,
+            scale: k,
+            shadow_strength: 0.0,
+            shadow_radius: 0.0,
+            round: 1.0,
+            blur: 0.0,
+            liquid: None,
+            raw_wall: None,
+            dark: true,
+            way: (0.0, 1.0),
+        };
+        let style = GlassStyle::new(&easel.gfx, style).unwrap();
+        let s = Surface::new(&cx, &style, (2880.0, 1620.0), &What::Island(smooth_core::config::Island::Apps), rect(100.0, 1000.0, 60.0, 48.0), (0.5, 0.5), None).unwrap();
+        let mark = &s.page.sprites[views::bar::START];
+        let (holder, picture) = mark.pic.as_ref().unwrap();
+        let (all, at): ([Visual; 2], _) = ([picture.visual.cast().unwrap(), holder.cast().unwrap()], px(mark.sprite.r, k));
+        // The numbers of what runs in the compositor only come back while messages are handled.
+        let become_so = |want: [(f32, f32, f32, f32); 2]| {
+            let now = || all.each_ref().map(|v| (v.Scale().unwrap(), v.Offset().unwrap())).map(|(s, o)| (s.X, s.Y, o.X, o.Y));
+            let until = Instant::now() + Duration::from_secs(10);
+            while now() != want && Instant::now() < until {
+                let mut m = MSG::default();
+                while unsafe { PeekMessageW(&mut m, None, 0, 0, PM_REMOVE) }.as_bool() {
+                    unsafe { DispatchMessageW(&m) };
+                }
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            assert_eq!(now(), want);
+        };
+        // The lens sees to the size of the holder.
+        for (v, small) in all.iter().zip([0.25, 1.0]) {
+            for (name, to) in [(h!("Offset.X"), 7.0), (h!("Offset.Y"), 9.0), (h!("Scale.X"), small), (h!("Scale.Y"), small)].into_iter().take(if small < 1.0 { 4 } else { 2 }) {
+                go(v, name, None, to, None, Duration::ZERO).unwrap();
+            }
+        }
+        become_so([(0.25, 0.25, 7.0, 9.0), (1.0, 1.0, 7.0, 9.0)]);
+        s.page.settle(k).unwrap();
+        become_so([(1.0, 1.0, 0.0, 0.0), (1.0, 1.0, at.x, at.y)]);
+    }
 
     #[test]
     fn what_was_there_goes_all_the_way_out() {
@@ -2048,6 +2119,26 @@ mod tests {
         assert_eq!(clear_of(1.0, 0.5, [(0.0, 100.0), (80.0, 100.0)].into_iter(), 60.0), 160.0);
     }
 
+    #[test]
+    fn the_mark_of_start_turns_around_its_middle_after_a_picture_too() {
+        let easel = crate::ui::tests::Easel::new();
+        let (st, lens) = (crate::ui::tests::state(), Lens::new(&easel.gfx).unwrap());
+        let motion = Motion { style: Default::default(), speed: Default::default(), reduced: true };
+        let cx = Cx { gfx: &easel.gfx, st: &st, motion, ctx: crate::ui::tests::screen(1080.0), scale: 1.0, lens: &lens, win: 0 };
+        let glass = Glass::new(&easel.gfx, (1920.0, 1080.0)).unwrap();
+        let mut page = Page::new(&cx, &glass).unwrap();
+        let mut middle = |draw| {
+            page.out.sprites = vec![Sprite { key: "start:".into(), r: rect(10.0, 10.0, 24.0, 24.0), draw, badge: None, magnify: true }];
+            page.sprites(&cx).unwrap();
+            let c = page.sprites["start:"].pic.as_ref().unwrap().1.visual.CenterPoint().unwrap();
+            (c.X, c.Y)
+        };
+        // A picture stands on the edge of the screen.
+        let picture = || Drawn::Letter("a".into());
+        assert_eq!(middle(picture()), (12.0, 24.0));
+        assert_eq!(middle(Drawn::Mark), (12.0, 12.0));
+        assert_eq!(middle(picture()), (12.0, 24.0));
+    }
     #[test]
     fn strips_meet_without_sharing_a_pixel() {
         for screen in [1.0, 1.25, 1.5, 1.75, 2.0, 2.25, 3.0] {

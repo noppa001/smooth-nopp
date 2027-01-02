@@ -3,6 +3,10 @@
 Only what is different from the original. For everything else see the
 [changes of Smooth](https://github.com/fursonek/smooth/blob/main/CHANGELOG.md).
 
+## 0.7.2-nopp.1
+
+- All that is new in Smooth 0.7.2: more than 160 repairs, for windows, sound, the clipboard, timers and much else.
+
 ## 0.7.1-nopp.5
 
 - The player can go away a few seconds after a pause, until something plays again.

@@ -6,6 +6,7 @@ use crate::effect::Effect;
 use crate::gfx::Gfx;
 use crate::painter::Bitmap;
 use crate::parts::Lens;
+use crate::springs::{run, swing};
 use crate::Layer;
 use smooth_motion::{Moving, Pair, Path, Spring};
 use smooth_shapes::color::{Color, Palette};
@@ -1258,7 +1259,7 @@ impl Glass {
             let a = c.CreateScalarKeyFrameAnimation()?;
             a.InsertKeyFrameWithEasingFunction(1.0, to, &even)?;
             a.SetDuration(span(time))?;
-            v.StartAnimation(name, &a)
+            crate::springs::run(&v.cast()?, name, &a)
         };
         run(h!("Opacity"), 0.0)?;
         SIDES.iter().try_for_each(|n| run(n, 0.7))
@@ -1348,7 +1349,7 @@ pub fn zoom(v: &impl Interface, from: Option<f32>, to: f32, time: Duration) -> R
     }
     a.InsertKeyFrameWithEasingFunction(1.0, to, &ease(&c)?)?;
     a.SetDuration(span(time.max(Duration::from_millis(1))))?;
-    SIDES.iter().try_for_each(|n| v.StartAnimation(n, &a))
+    SIDES.iter().try_for_each(|n| run(&v.cast()?, n, &a))
 }
 
 /// Set one number of something that may be moving, at once. An animation surely takes the place of
@@ -1360,7 +1361,7 @@ pub fn put(o: &impl Interface, name: &HSTRING, v: f32) -> Result<()> {
     a.InsertKeyFrame(0.0, v)?;
     a.InsertKeyFrame(1.0, v)?;
     a.SetDuration(span(Duration::from_millis(1)))?;
-    o.StartAnimation(name, &a)
+    run(&o, name, &a)
 }
 
 /// Send one number of something to a value: on a spring that starts from where it is, as fast as it
@@ -1390,7 +1391,7 @@ pub fn go_at(o: &impl Interface, name: &HSTRING, from: Option<f32>, to: f32, on:
         a.SetDelayTime(span(after))?;
         a.SetDelayBehavior(AnimationDelayBehavior::SetInitialValueBeforeDelay)?;
     }
-    o.StartAnimation(name, &a)
+    swing(&o, name, &a, s, to, after)
 }
 pub fn scale(v: &impl Interface, from: Option<f32>, to: f32, on: Option<Spring>, after: Duration) -> Result<()> {
     SIDES.iter().try_for_each(|n| go(v, n, from, to, on, after))
