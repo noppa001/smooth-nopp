@@ -5,11 +5,11 @@ Smooth nopp is an unofficial, modified version. Nearly all of it was made by oth
 ## Built on
 
 - [Smooth](https://github.com/fursonek/smooth) by fursonek and its [contributors](https://github.com/fursonek/smooth/graphs/contributors): the program itself
-- [Smooth Light](https://github.com/RuslanAdyghe/smooth-liquid-glass) by RuslanAdyghe: the edition this one started from
-- [123gg456atonix/smooth](https://github.com/123gg456atonix/smooth): Liquid Glass, Wallpaper Engine, press styles, own logo
 
 ## Main features from others
 
+- [Smooth Light](https://github.com/RuslanAdyghe/smooth-liquid-glass) by RuslanAdyghe: the edition this one started from
+- [123gg456atonix/smooth](https://github.com/123gg456atonix/smooth): Liquid Glass, Wallpaper Engine, press styles, own logo
 - [SaMaili](https://github.com/SaMaili/liquid-glass-renderer): how the glass bends light
 - [Darkmuzishn0001](https://github.com/Darkmuzishn0001/smooth/releases/tag/motion-1): animations, islands per screen
 - [ChamathSadaru](https://github.com/fursonek/smooth/pull/865): notifications at the top of the screen
