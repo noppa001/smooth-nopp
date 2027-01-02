@@ -364,6 +364,8 @@ pub struct App {
     pub unsaved: Unsaved,
     writer: store::Writer,
     lister: wins::Lister,
+    /// What could have a place on the bar at the last look.
+    candidates: Vec<(isize, Option<smooth_core::tasks::Aside>)>,
     icon_retries: smooth_core::icons::Retries,
     walls: HashMap<isize, Rc<Bitmap>>,
     raw_walls: HashMap<isize, Rc<Bitmap>>,
@@ -659,6 +661,7 @@ impl App {
             unsaved: Unsaved::default(),
             writer,
             lister: wins::Lister::default(),
+            candidates: vec![],
             icon_retries: Default::default(),
             walls: HashMap::new(),
             raw_walls: HashMap::new(),
@@ -1414,7 +1417,10 @@ impl App {
             Tick::Look => {
                 // Win+Shift+Arrow moves a window to another screen without a word.
                 let own = self.screens.len() > 1 && self.st.cfg.bar.apps_on != AppsOn::Everywhere;
-                if own && self.st.wins.iter().any(|w| wins::monitor_of(w.hwnd) != w.monitor) {
+                let moved = own && self.st.wins.iter().any(|w| wins::monitor_of(w.hwnd) != w.monitor);
+                // Nor does one that only now gets ready for the taskbar, which can be long after it came.
+                let now = wins::candidates();
+                if std::mem::replace(&mut self.candidates, now.clone()) != now || moved {
                     self.windows();
                 }
                 self.look_around();

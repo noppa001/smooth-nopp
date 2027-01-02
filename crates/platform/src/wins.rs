@@ -136,6 +136,21 @@ fn set_aside(h: HWND) -> bool {
     store_app_above(h) && ask().is_ok_and(|here| here.as_bool())
 }
 
+/// What can be seen right now and could have a place on the bar, and what speaks against it. A window can change that after it
+/// has come, as Steam does while it loads, and nobody says so. Cheap enough to look at now and then.
+pub fn candidates() -> Vec<(isize, Option<Aside>)> {
+    let fits = |h: HWND| {
+        if !unsafe { IsWindowVisible(h) }.as_bool() || cloaked(h) {
+            return None;
+        }
+        let aside = on_taskbar(h, || false)?;
+        (!title(id(h)).trim().is_empty() || untitled_app_window(h)).then_some((id(h), aside))
+    };
+    let mut out: Vec<_> = all().into_iter().filter_map(fits).collect();
+    // Which one is in front does not matter here.
+    out.sort_unstable();
+    out
+}
 /// A window that is there to stay, and not a menu or the like?
 pub fn stays(h: isize) -> bool {
     on_taskbar(hwnd(h), || false) == Some(None)
@@ -1749,6 +1764,22 @@ mod tests {
         assert!(!is_shell_overlay("Chrome_WidgetWin_1", r"C:\Program Files\Google\Chrome\Application\chrome.exe"));
         assert!(!is_shell_overlay("GLFW30", r"C:\Program Files\Java\bin\javaw.exe"));
     }
+    #[test]
+    fn a_window_that_gets_ready_later_is_noticed() {
+        unsafe {
+            let w = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, w!("STATIC"), w!("late"), WS_POPUP | WS_VISIBLE, -9000, -9000, 10, 10, None, None, None, None).unwrap();
+            let now = || candidates().into_iter().find(|c| c.0 == id(w)).map(|c| c.1);
+            assert_eq!(now(), None, "a tool window has no place");
+            SetWindowLongW(w, GWL_EXSTYLE, WS_EX_APPWINDOW.0 as i32);
+            assert_eq!(now(), Some(None));
+            SetPropW(w, w!("ITaskList_Deleted"), Some(HANDLE(1 as _))).unwrap();
+            assert_eq!(now(), Some(Some(Aside::Asked)));
+            RemovePropW(w, w!("ITaskList_Deleted")).unwrap();
+            assert_eq!(now(), Some(None), "it has changed its mind");
+            let _ = DestroyWindow(w);
+        }
+    }
+
     #[test]
     fn shown_app_window_matches_only_visible_top_level_taskbar_windows() {
         unsafe {
