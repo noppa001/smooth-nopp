@@ -1,6 +1,6 @@
-//! Tells when a download is complete, from what happens to the names in the folder for them.
+//! Tells when a download is complete, from what happens to the names in the folder for them, and how those go that are not.
 use crate::Post;
-use smooth_core::downloads::complete;
+use smooth_core::downloads::{complete, Follow, Loading};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 use windows::core::*;
@@ -70,9 +70,52 @@ pub fn watch(post: Post<Download>) {
     });
 }
 
+/// The same for the files that are not complete.
+static FOLLOWED: AtomicU32 = AtomicU32::new(0);
+pub fn let_go() {
+    FOLLOWED.fetch_add(1, Relaxed);
+}
+/// Look every second how large the files have become that are still being loaded, until `let_go`.
+pub fn follow(post: Post<Vec<Loading>>) {
+    let me = FOLLOWED.fetch_add(1, Relaxed) + 1;
+    crate::util::thread("loading", move || {
+        let Some(dir) = crate::apps::known_dir(&FOLDERID_Downloads) else { return };
+        let (begin, mut follow, mut last) = (std::time::Instant::now(), Follow::default(), vec![]);
+        while FOLLOWED.load(Relaxed) == me {
+            let now = follow.look(begin.elapsed().as_secs_f64(), &unfinished(&dir), |n| dir.join(n).metadata().is_ok_and(|m| m.is_file() && m.len() == 0));
+            if now != last {
+                last.clone_from(&now);
+                post(now);
+            }
+            std::thread::sleep(std::time::Duration::from_secs(1));
+        }
+    });
+}
+/// The files there with an ending of a browser.
+fn unfinished(dir: &std::path::Path) -> Vec<(String, u64)> {
+    let names = std::fs::read_dir(dir).into_iter().flatten().flatten().filter_map(|e| e.file_name().into_string().ok());
+    let ours = names.filter(|n| [".crdownload", ".opdownload", ".part"].iter().any(|e| n.to_ascii_lowercase().ends_with(e)));
+    // What the list of the folder says about a file that is still open is old, so each is asked itself.
+    ours.filter_map(|n| Some((dir.join(&n).metadata().ok()?.len(), n))).map(|(size, n)| (n, size)).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn knows_how_large_a_file_is_that_is_still_open() {
+        use std::io::Write;
+        let dir = std::env::temp_dir().join(format!("smooth-loading-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut f = std::fs::File::create(dir.join("film.mp4.crdownload")).unwrap();
+        std::fs::write(dir.join("letter.txt"), "hello").unwrap();
+        for n in 1..=3 {
+            f.write_all(&[0; 1000]).unwrap();
+            assert_eq!(unfinished(&dir), [("film.mp4.crdownload".to_string(), n * 1000)]);
+        }
+        drop(f);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
     #[test]
     fn reads_what_windows_writes_down() {
         let entry = |next: u32, action: u32, name: &str| {

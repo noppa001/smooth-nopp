@@ -363,9 +363,14 @@ pub(super) fn far(p: smooth_platform::tray::Progress) -> String {
 fn time_left(secs: i64) -> String {
     tr("{} left").replace("{}", &smooth_core::i18n::span(secs))
 }
-/// How far it is and how long it still takes.
+/// How fast a file is being loaded.
+fn pulls(st: &State, window: isize, p: smooth_platform::tray::Progress) -> Option<f64> {
+    st.file(window).map(|f| f.1).filter(|v| *v > 0.0 && p.pace == Pace::Going)
+}
+/// How far it is, how fast, and how long it still takes.
 pub(super) fn far_and_left(st: &State, window: isize, p: smooth_platform::tray::Progress) -> String {
-    st.left(window).map_or(far(p), |s| format!("{} · {}", far(p), time_left(s)))
+    let more = [pulls(st, window, p).map(|v| speed(st, v)), st.left(window).map(time_left)];
+    std::iter::once(far(p)).chain(more.into_iter().flatten()).collect::<Vec<_>>().join(" · ")
 }
 pub(super) fn pace_color(c: Palette, p: Pace) -> Color {
     match p {
@@ -385,7 +390,7 @@ fn whole(st: &State, i: Island, monitor: isize) -> Option<(String, Act)> {
                 [a, ..] if a.by != Maker::T3 => (a.by.name().into(), Act::Agent(a.id.clone())),
                 _ => ("T3 Code".into(), st.t3().map_or(Act::Toggle(What::Home), |a| Act::App(a.id.clone()))),
             },
-            Pill::Work => st.work().map(|(w, app, p)| (pair(&st.app_name(app), far_and_left(st, w, p)), Act::Toggle(What::Home)))?,
+            Pill::Work => st.work().map(|(w, app, p)| (pair(&st.work_name(w, app), far_and_left(st, w, p)), Act::Toggle(What::Home)))?,
             Pill::Hint => (st.hint.as_ref().map(|h| format!("{} {}", h.what, h.how).trim().into())?, Act::Toggle(What::Home)),
             Pill::Shot => (tr("Screenshot").into(), Act::Open(What::Shot)),
             Pill::Code => (pair(tr("Copy"), &st.code.as_ref()?.digits), Act::CopyCode),
@@ -1927,7 +1932,7 @@ fn tells(f: &mut Flow, st: &State, ctx: Ctx, what: Pill, wide: f32) {
             f.gap(11.0);
             f.add(26.0, |ui, r| ui.picture(&IconRef::App(app.into()), r.center(26.0, 26.0)));
             f.gap(10.0);
-            let name = st.app_name(app);
+            let name = st.work_name(window, app);
             let w = f.sh.measure(&name, 13.0, 600, None).0.ceil() + 2.0;
             // A narrow screen has no room for the time.
             let left = st.left(window).filter(|_| ctx.w >= 1200.0);
@@ -1935,6 +1940,10 @@ fn tells(f: &mut Flow, st: &State, ctx: Ctx, what: Pill, wide: f32) {
             f.gap(8.0);
             let like = if p.pace == Pace::Going { smooth_core::i18n::percent(88) } else { far(p) };
             f.sized(&far(p), &like, 13.0, 400, if p.pace == Pace::Going { c.dim } else { col });
+            if let Some(v) = pulls(st, window, p).filter(|_| ctx.w >= 1500.0) {
+                f.gap(6.0);
+                f.sized(&speed(st, v), &speed(st, 88.8e6), 13.0, 400, c.dim);
+            }
             if let Some(secs) = left {
                 f.gap(6.0);
                 // Below an hour it does not move with every minute.

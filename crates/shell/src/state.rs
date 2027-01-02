@@ -879,6 +879,8 @@ pub struct State {
     pub at_work: HashMap<isize, (Instant, Instant)>,
     /// How fast each of them is.
     pub remaining: HashMap<isize, smooth_core::remaining::Remaining>,
+    /// The files that browsers are loading.
+    pub loading: Vec<smooth_core::downloads::Loading>,
     /// The numbers of apps from the Store.
     pub numbers: os::badges::Numbers,
     pub tasks: Vec<Task>,
@@ -1159,6 +1161,7 @@ impl State {
             progress: Default::default(),
             at_work: Default::default(),
             remaining: Default::default(),
+            loading: vec![],
             numbers: Default::default(),
             agents: None,
             t3_chat: T3ChatState::default(),
@@ -1889,7 +1892,36 @@ impl State {
         let all = self.progress.iter().filter(|(_, p)| self.cfg.pill.work && left(p));
         let mut all: Vec<_> = all.filter_map(|(w, p)| Some((seen(w)?.0, *w, self.owner.get(w)?.as_str(), *p))).collect();
         all.sort_by_key(|a| (a.0, a.1));
+        // A browser says the same of each of its windows.
+        let mut seen = std::collections::HashSet::new();
+        all.retain(|a| self.loads(a.1).is_none() || seen.insert(a.2));
         all.into_iter().map(|(_, w, app, p)| (w, app, p)).collect()
+    }
+    /// The ending of what this window loads, if it is one of a browser.
+    fn loads(&self, window: isize) -> Option<&'static str> {
+        smooth_core::downloads::ending(&self.wins.iter().find(|w| w.hwnd == window)?.exe)
+    }
+    /// Whether a browser says that it is loading something.
+    pub fn browser_loads(&self) -> bool {
+        self.cfg.pill.work && self.progress.iter().any(|(w, p)| p.pace == os::tray::Pace::Going && p.percent < 100 && self.loads(*w).is_some())
+    }
+    /// What that window is loading and how fast, in bytes per second. Two browsers of the same kind cannot be told apart.
+    pub fn file(&self, window: isize) -> Option<(Option<String>, f64)> {
+        let ending = self.loads(window)?;
+        if self.works().iter().filter(|w| self.loads(w.0) == Some(ending)).count() != 1 {
+            return None;
+        }
+        let files: Vec<_> = self.loading.iter().filter(|l| l.ending == ending).collect();
+        let name = match files[..] {
+            [] => return None,
+            [one] => one.name.clone(),
+            _ => Some(smooth_core::i18n::plural(files.len() as u64, "file", "files")),
+        };
+        Some((name, files.iter().map(|l| l.speed).sum()))
+    }
+    /// What the work of a window is called: the file, or else the app.
+    pub fn work_name(&self, window: isize, app: &str) -> String {
+        self.file(window).and_then(|f| f.0).unwrap_or_else(|| self.app_name(app))
     }
     /// How many seconds the work of that window still takes, as a guess.
     pub fn left(&self, window: isize) -> Option<i64> {
@@ -2469,6 +2501,32 @@ pub mod tests {
         st.at_work.insert(1, (ago(900), ago(5)));
         st.cfg.pill.work = false;
         assert!(st.work().is_none() && st.work_turns().is_none());
+    }
+    #[test]
+    fn a_browser_says_which_file_it_loads() {
+        use os::tray::{Pace, Progress};
+        use smooth_core::downloads::Loading;
+        let mut st = with(vec![]);
+        let win = |hwnd, exe: &str| os::wins::Win { hwnd, title: String::new(), aumid: String::new(), exe: exe.into(), pid: 1, minimized: false, monitor: 0 };
+        st.wins = vec![win(1, r"C:\chrome.exe"), win(2, r"C:\chrome.exe"), win(3, r"C:\explorer.exe"), win(4, r"C:\firefox.exe")];
+        st.owner = [(1, "Chrome"), (2, "Chrome"), (3, "Explorer"), (4, "Firefox")].map(|(w, a)| (w, a.to_string())).into();
+        let going = Progress { percent: 40, pace: Pace::Going };
+        let ago = Instant::now() - Duration::from_secs(9);
+        st.goes_on([(3, going)].into(), ago);
+        assert!(!st.browser_loads(), "a copy is no download");
+        st.goes_on([(1, going), (2, going), (3, going)].into(), ago);
+        assert!(st.browser_loads());
+        assert_eq!(st.works().iter().map(|w| w.0).collect::<Vec<_>>(), [1, 3], "both windows of a browser say the same");
+        assert_eq!((st.work_name(1, "Chrome"), st.file(1)), ("Chrome".into(), None));
+        let file = |name: &str, ending| Loading { ending, name: Some(name.into()), speed: 2e6 };
+        st.loading = vec![file("film.mp4", ".crdownload"), file("fox.zip", ".part")];
+        assert_eq!((st.work_name(1, "Chrome"), st.work_name(3, "Explorer")), ("film.mp4".into(), "Explorer".into()));
+        st.loading.push(file("more.zip", ".crdownload"));
+        assert_eq!(st.file(1), Some((Some("2 files".into()), 4e6)));
+        st.loading = vec![Loading { name: None, ..file("", ".crdownload") }];
+        assert_eq!(st.work_name(1, "Chrome"), "Chrome", "it does not say yet what it is");
+        st.cfg.pill.work = false;
+        assert!(!st.browser_loads());
     }
     #[test]
     fn work_that_goes_on_evenly_says_how_long_it_takes() {

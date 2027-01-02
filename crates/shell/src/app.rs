@@ -526,6 +526,8 @@ pub struct App {
     hints: crate::state::Hints,
     /// The paused music that is not shown.
     held_back: Option<media::Track>,
+    /// Whether the files of browsers are followed.
+    follows: bool,
     low: smooth_core::bluetooth::LowBatteries,
     /// The drives that can be pulled out, once they are known.
     drives: Option<Vec<os::drives::Drive>>,
@@ -753,6 +755,7 @@ impl App {
             device_news: None,
             hints: Default::default(),
             held_back: None,
+            follows: false,
             low: Default::default(),
             drives: None,
             memory: store::load(&crate::update::memory_file()),
@@ -1160,6 +1163,15 @@ impl App {
             );
         } else if (card || self.progress()) && self.st.track.as_ref().is_some_and(|t| progress_moves(t.playing, t.now(), t.duration)) {
             self.after(Tick::Second, 1000);
+        }
+        let follows = self.visible && self.st.browser_loads();
+        if follows != std::mem::replace(&mut self.follows, follows) {
+            if follows {
+                os::downloads::follow(self.link.post(Msg::Loading));
+            } else {
+                os::downloads::let_go();
+                self.st.loading.clear();
+            }
         }
         let light = self.tells_brightness();
         smooth_platform::indicator::replace(light, || self.link.post(Msg::Brightness));
@@ -2399,6 +2411,13 @@ impl App {
             Msg::Copied(c) => self.copied(c),
             Msg::Brought(all, text) => self.brought(all, text),
             Msg::Downloaded(d) => self.downloaded(d),
+            Msg::Loading(all) => {
+                // Not what was on its way when nobody wanted it any more.
+                if self.follows {
+                    st.loading = all;
+                    self.dirty |= topic::PILL;
+                }
+            }
             Msg::Dragged => self.drag_on(),
             Msg::Taken(yes) => self.taken(yes),
             Msg::Clicked(id) => self.dismiss(id),
