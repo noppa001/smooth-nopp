@@ -6,6 +6,8 @@ Only what is different from the original. For everything else see the
 ## 0.7.2-nopp.1
 
 - Downloads, copies and installations say about how long they still take, as soon as that can be told.
+- A network without internet says so, and offers the page to sign in on, as in hotels.
+- A right click on the sound on the bar opens the volume of each app, too.
 - All that is new in Smooth 0.7.2: more than 160 repairs, for windows, sound, the clipboard, timers and much else.
 
 ## 0.7.1-nopp.5
