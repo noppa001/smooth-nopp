@@ -3,11 +3,14 @@
 Only what is different from the original. For everything else see the
 [changes of Smooth](https://github.com/fursonek/smooth/blob/main/CHANGELOG.md).
 
+## 0.7.2-nopp.3
+
+- Fixed: apps such as Steam could be missing on the bar until another window opened.
+
 ## 0.7.2-nopp.2
 
 - A download says which file it is and how fast it comes, if the browser saves it in the folder for downloads.
 - A browser with several windows is listed only once among what is going on.
-- Fixed: apps such as Steam could be missing on the bar until another window opened.
 
 ## 0.7.2-nopp.1
 
