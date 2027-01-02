@@ -162,7 +162,7 @@ fn work(ui: &mut Ui, r: Rect, n: usize) {
     let mut all = r.inset(4.0, 4.0);
     for (window, app, p) in st.works().into_iter().take(n) {
         let row = all.cut_top(WORK);
-        let (name, how, col) = (st.app_name(app), super::bar::far(p), super::bar::pace_color(c, p.pace));
+        let (name, how, col) = (st.app_name(app), super::bar::far_and_left(st, window, p), super::bar::pace_color(c, p.pace));
         ui.spot(row, &name, 12.0, Act::Window(window)).detail = how.clone();
         let mut a = row.inset(8.0, 7.0);
         ui.picture(&IconRef::App(app.into()), a.cut_left(26.0).center(26.0, 26.0));

@@ -3447,6 +3447,7 @@ impl App {
             self.st.badges.clear();
             self.st.progress.clear();
             self.st.at_work.clear();
+            self.st.remaining.clear();
         }
         self.reserve();
     }

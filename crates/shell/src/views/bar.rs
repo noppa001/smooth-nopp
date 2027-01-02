@@ -359,6 +359,14 @@ pub(super) fn far(p: smooth_platform::tray::Progress) -> String {
         Pace::Failed => "Failed".into(),
     }
 }
+/// What is left of it, if that can be told.
+fn time_left(secs: i64) -> String {
+    tr("{} left").replace("{}", &smooth_core::i18n::span(secs))
+}
+/// How far it is and how long it still takes.
+pub(super) fn far_and_left(st: &State, window: isize, p: smooth_platform::tray::Progress) -> String {
+    st.left(window).map_or(far(p), |s| format!("{} · {}", far(p), time_left(s)))
+}
 pub(super) fn pace_color(c: Palette, p: Pace) -> Color {
     match p {
         Pace::Going => c.accent,
@@ -377,7 +385,7 @@ fn whole(st: &State, i: Island, monitor: isize) -> Option<(String, Act)> {
                 [a, ..] if a.by != Maker::T3 => (a.by.name().into(), Act::Agent(a.id.clone())),
                 _ => ("T3 Code".into(), st.t3().map_or(Act::Toggle(What::Home), |a| Act::App(a.id.clone()))),
             },
-            Pill::Work => st.work().map(|(_, app, p)| (pair(&st.app_name(app), far(p)), Act::Toggle(What::Home)))?,
+            Pill::Work => st.work().map(|(w, app, p)| (pair(&st.app_name(app), far_and_left(st, w, p)), Act::Toggle(What::Home)))?,
             Pill::Hint => (st.hint.as_ref().map(|h| format!("{} {}", h.what, h.how).trim().into())?, Act::Toggle(What::Home)),
             Pill::Shot => (tr("Screenshot").into(), Act::Open(What::Shot)),
             Pill::Code => (pair(tr("Copy"), &st.code.as_ref()?.digits), Act::CopyCode),
@@ -1895,7 +1903,7 @@ fn tells(f: &mut Flow, st: &State, ctx: Ctx, what: Pill, wide: f32) {
             f.gap(18.0);
         }
         Pill::Work => {
-            let Some((_, app, p)) = st.work() else { return };
+            let Some((window, app, p)) = st.work() else { return };
             let col = pace_color(c, p.pace);
             f.add(0.0, |ui, _| {
                 // Along the straight part of the edge, as with music.
@@ -1909,10 +1917,18 @@ fn tells(f: &mut Flow, st: &State, ctx: Ctx, what: Pill, wide: f32) {
             f.gap(10.0);
             let name = st.app_name(app);
             let w = f.sh.measure(&name, 13.0, 600, None).0.ceil() + 2.0;
-            f.add(w.min(180.0), |ui, r| ui.text(&name, r, 13.0, 600, c.text));
+            // A narrow screen has no room for the time.
+            let left = st.left(window).filter(|_| ctx.w >= 1200.0);
+            f.add(w.min(if left.is_some() { 140.0 } else { 180.0 }), |ui, r| ui.text(&name, r, 13.0, 600, c.text));
             f.gap(8.0);
             let like = if p.pace == Pace::Going { smooth_core::i18n::percent(88) } else { far(p) };
             f.sized(&far(p), &like, 13.0, 400, if p.pace == Pace::Going { c.dim } else { col });
+            if let Some(secs) = left {
+                f.gap(6.0);
+                // Below an hour it does not move with every minute.
+                let like = if secs < 3600 { time_left(58 * 60) } else { String::new() };
+                f.sized(&time_left(secs), &like, 13.0, 400, c.dim);
+            }
             f.gap(18.0);
         }
         Pill::Media => {

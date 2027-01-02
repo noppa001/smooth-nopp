@@ -877,6 +877,8 @@ pub struct State {
     pub progress: HashMap<isize, os::tray::Progress>,
     /// Since when each of them is at it, and when it last got any further.
     pub at_work: HashMap<isize, (Instant, Instant)>,
+    /// How fast each of them is.
+    pub remaining: HashMap<isize, smooth_core::remaining::Remaining>,
     /// The numbers of apps from the Store.
     pub numbers: os::badges::Numbers,
     pub tasks: Vec<Task>,
@@ -1156,6 +1158,7 @@ impl State {
             badges: Default::default(),
             progress: Default::default(),
             at_work: Default::default(),
+            remaining: Default::default(),
             numbers: Default::default(),
             agents: None,
             t3_chat: T3ChatState::default(),
@@ -1867,6 +1870,11 @@ impl State {
             None => (now, now),
         };
         self.at_work = all.iter().map(|(w, p)| (*w, when(w, p))).collect();
+        self.remaining.retain(|w, _| all.contains_key(w));
+        for (w, p) in &all {
+            let secs = now.saturating_duration_since(self.at_work[w].0).as_secs_f64();
+            self.remaining.entry(*w).or_default().step(secs, p.percent, p.pace == os::tray::Pace::Going);
+        }
         self.progress = all;
     }
     /// The work the pill can tell of. Of several the one that began first, so that they do not take turns.
@@ -1883,10 +1891,18 @@ impl State {
         all.sort_by_key(|a| (a.0, a.1));
         all.into_iter().map(|(_, w, app, p)| (w, app, p)).collect()
     }
-    /// When one of them comes or goes next.
+    /// How many seconds the work of that window still takes, as a guess.
+    pub fn left(&self, window: isize) -> Option<i64> {
+        let secs = self.at_work.get(&window)?.0.elapsed().as_secs_f64();
+        self.remaining.get(&window)?.left(secs).map(smooth_core::remaining::rounded)
+    }
+    /// When one of them comes or goes next, or has to be told anew because time goes by.
     pub fn work_turns(&self) -> Option<Instant> {
         let now = Instant::now();
-        self.at_work.values().filter(|_| self.cfg.pill.work).flat_map(|(since, last)| [*since + WORK, *last + SILENCE]).filter(|t| *t > now).min()
+        const AGAIN: u64 = 10;
+        let next = |last: Instant| last + Duration::from_secs((now.saturating_duration_since(last).as_secs() / AGAIN + 1) * AGAIN);
+        let turns = |(w, (since, last)): (&isize, &(Instant, Instant))| [Some(*since + WORK), Some(*last + SILENCE), self.left(*w).map(|_| next(*last))];
+        self.at_work.iter().filter(|_| self.cfg.pill.work).flat_map(turns).flatten().filter(|t| *t > now).min()
     }
     /// Does a program want the user?
     pub fn alert(&self, t: &Task) -> bool {
@@ -2453,6 +2469,22 @@ pub mod tests {
         st.at_work.insert(1, (ago(900), ago(5)));
         st.cfg.pill.work = false;
         assert!(st.work().is_none() && st.work_turns().is_none());
+    }
+    #[test]
+    fn work_that_goes_on_evenly_says_how_long_it_takes() {
+        use os::tray::{Pace, Progress};
+        let mut st = with(vec![]);
+        st.owner = [(1, "browser".to_string())].into();
+        let now = Instant::now();
+        let at = |st: &mut State, ago, percent, pace| st.goes_on([(1, Progress { percent, pace })].into(), now - Duration::from_secs(ago));
+        // One percent every three seconds.
+        for n in 0..=10 {
+            at(&mut st, 30 - n * 3, 10 + n as u8, Pace::Going);
+        }
+        assert_eq!(st.left(1), Some(240));
+        assert!(st.work_turns().is_some_and(|t| t <= now + Duration::from_secs(10)), "it goes down while nothing else happens");
+        at(&mut st, 0, 20, Pace::Paused);
+        assert_eq!((st.left(1), st.left(2)), (None, None));
     }
     #[test]
     fn a_pinned_profile_is_known_without_a_window() {
