@@ -223,8 +223,9 @@ pub fn draw(ui: &mut Ui, i: Island) {
     }
     let whole = ui.out.spots.len();
     island(&mut Flow::new(Some(ui), sh, st, ctx, i), st, ctx, i);
-    // The highlights inside are as round as the island around them. Those in the pill stay: some of its buttons have a shape of their own.
-    if i != Island::Pill {
+    // The highlights inside are as round as the island around them. Those in the pill stay: some of its buttons have a shape of their own. Those
+    // of the apps follow the edge of their island already.
+    if !matches!(i, Island::Pill | Island::Apps) {
         for s in &mut ui.out.spots[whole..] {
             s.glow = s.glow.map(|r| r * st.cfg.look.corners / 100.0);
         }
@@ -2464,7 +2465,13 @@ mod tests {
         for i in [Island::Pill, Island::Apps, Island::Status] {
             let full = glows(i, 100.0);
             assert!(!full.is_empty() && full.iter().all(|r| *r > 0.0), "{i:?} {full:?}");
-            assert_eq!(glows(i, 50.0), full.iter().map(|r| r * 0.5).collect::<Vec<_>>(), "{i:?}");
+            let half = glows(i, 50.0);
+            if i == Island::Apps {
+                // As far from the edge as they are, they are less round than half.
+                assert!(half.iter().zip(&full).all(|(h, f)| *h > 2.5 && *h < f * 0.5), "{half:?} {full:?}");
+            } else {
+                assert_eq!(half, full.iter().map(|r| r * 0.5).collect::<Vec<_>>(), "{i:?}");
+            }
             assert!(glows(i, 0.0).iter().all(|r| *r == 0.0), "{i:?}");
         }
     }
